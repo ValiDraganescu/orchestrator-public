@@ -185,6 +185,8 @@ struct OrchestratorApp: App {
         featureWatch = FeatureSettings.shared.$disabled.sink { [store] disabled in
             if !disabled.contains(.security) { SecurityWiring.boot(terminals: store) }
         }
+        // The live wallpaper: started again here when it was left on.
+        WallpaperController.shared.boot()
         TerminalFileLinkReveal.install(on: store)
         // A notification click lands on the finding (Project ▸ Security, or
         // the Security tab's This Mac scope) in the window on that project.

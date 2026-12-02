@@ -13,6 +13,7 @@ A native macOS app for working with coding agents. Its core is a tree of termina
 | Security | Watches your projects' dependencies for known vulnerabilities (CVE List, KEV, OSV). |
 | Audio | A player for audio and video, with YouTube downloads. |
 | Weather | Forecasts over painted scenes. |
+| Wallpaper | A live wallpaper on every desktop: particle flows, nebulae, Lenia, a sea floor. |
 
 The first launch shows a tour where you choose which of these to keep. Settings ▸ Features changes it later.
 
@@ -29,7 +30,9 @@ A browser extension (`extension/`, Chrome and Firefox) adds password autofill fr
 
 ## Install the macOS app
 
-There is no prebuilt download. You build it from source.
+**Download** (Apple silicon, macOS 26): get `Orchestrator-<version>.zip` from the [latest release](https://github.com/ValiDraganescu/orchestrator-public/releases/latest), unzip it and drag `Orchestrator.app` to Applications. It is signed and notarized. It does not update itself: download the next release to update.
+
+Or build it from source.
 
 **You need**
 

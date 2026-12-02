@@ -2,7 +2,7 @@
 
 ## Project
 
-Native macOS app (SwiftUI + AppKit) whose core is a tree of terminal sessions per project. Each session runs the user's login shell (or Claude Code) over a PTY, rendered with [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm). We can't embed Terminal.app because macOS forbids reparenting another app's windows. Around that core sit nine reorderable tabs: Projects, Servers, Passwords, Assistant, Notes, Pull Requests, Security, Audio, Weather (`AppTab`). ⌘1…⌘9 go to them in the visual order.
+Native macOS app (SwiftUI + AppKit) whose core is a tree of terminal sessions per project. Each session runs the user's login shell (or Claude Code) over a PTY, rendered with [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm). We can't embed Terminal.app because macOS forbids reparenting another app's windows. Around that core sit ten reorderable tabs: Projects, Servers, Passwords, Assistant, Notes, Pull Requests, Security, Audio, Weather, Wallpaper (`AppTab`). ⌘1…⌘9 go to the first nine in the visual order.
 
 - A project root is created at a chosen directory. Children inherit the parent's cwd. Closing a session (or typing `exit`) cascade-kills its children.
 - cwd comes from `proc_pidinfo` polling, **not** OSC 7.
@@ -29,6 +29,7 @@ SwiftPM (tools 6.2, macOS 26, Swift 5 language mode). Dependencies: SwiftTerm (v
 | `OrchestratorCodeIntel` | lib | code intelligence per worktree: language servers (our JSON-RPC client, pinned servers installed with pnpm), the tree-sitter symbol index, completion answers (own `CLAUDE.md`) |
 | `CArgon2` | C lib | Argon2 KDF for the vault |
 | `Orchestrator` | exe | the GUI app: `OrchestratorApp`, `AppState`, `ContentView`, `Views/<Tab>/…` |
+| `FlowWallpaper` | exe | the live wallpaper helper, bundled at `.app/Contents/Helpers/FlowWallpaper.app` and driven by the Wallpaper tab (own `CLAUDE.md`) |
 | `orc` | exe | CLI + MCP server + native-messaging host, bundled at `.app/Contents/MacOS/orc` |
 | `DesignLab` | exe | UI prototyping sandbox (`make designlab`), not shipped |
 
@@ -73,6 +74,7 @@ Claude Code loads a nested `CLAUDE.md` automatically when you read files in its 
 | iOS Weather tab (Open-Meteo forecast, painted seasonal scenes with live weather over them, radar + forecast map, severe-weather alerts, next-hour rain, averages, day details, notifications, Home / Lock Screen widgets, Shortcuts weather wallpaper, red-warning Live Activity) | `OrchestratoriOS/OrchestratoriOS/Weather/CLAUDE.md` |
 | Mac Weather tab (sidebar of places with My Location, search + preview, the page over the painting in one or two columns, the map in the pane, the day details sheet, refresh on show and ⌘R; the moving weather in `Views/Weather/Scene/CLAUDE.md`) | `Sources/Orchestrator/Views/Weather/CLAUDE.md` |
 | Weather code shared by the iPhone and the Mac (`OrchestratorWeather`: what is shared, the UIKit / AppKit seams, `weatherSceneMotion` (no per-frame SwiftUI on the Mac), Mac storage under `AppSupportNamespace`, the paintings folder and its loader, how to add a painting) | `Sources/OrchestratorWeather/CLAUDE.md` |
+| Wallpaper tab (the live wallpaper on every desktop: particle flows, nebulae, Lenia, Reef Aquarium, Sea Floor; a helper process started by the app, its controls sent to the tab, the standalone Flow Wallpaper's settings taken over) | `Sources/Orchestrator/Views/Wallpaper/CLAUDE.md` (tab, controller, wire) + `Sources/FlowWallpaper/CLAUDE.md` (the helper) |
 | Remote control of the paired iPhone from the Mac (XCUITest runner + `devicectl` file transport; iPhone Mirroring is off in the EU) | `OrchestratoriOS/Remote/CLAUDE.md` |
 | Phone link: the iPhone syncs the vault + alarms straight with the Mac on the same Wi-Fi (TLS-PSK, Bonjour, pairing QR, hub store; no server) | `Sources/OrchestratorCore/PhoneLink/CLAUDE.md` |
 | Notes tab | `Sources/OrchestratorCore/Notes/CLAUDE.md` |

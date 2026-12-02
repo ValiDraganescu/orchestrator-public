@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Only used by make dist: a notarized app runs under the hardened
+	     runtime, which needs these to reach the microphone (Assistant,
+	     dictation, notes) and the Mac's location (Weather). The sandbox
+	     stays off: terminals fork arbitrary child processes. -->
+	<key>com.apple.security.device.audio-input</key>
+	<true/>
+	<key>com.apple.security.personal-information.location</key>
+	<true/>
+</dict>
+</plist>

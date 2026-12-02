@@ -43,7 +43,7 @@ enum DocsSeed {
 
     /// `Resources/template/issues` in the target's bundle.
     static func issuesTemplate() -> URL? {
-        guard let url = Bundle.module.url(forResource: "Resources", withExtension: nil)?
+        guard let url = Bundle.docsResources.url(forResource: "Resources", withExtension: nil)?
             .appendingPathComponent("template/issues", isDirectory: true),
             FileManager.default.fileExists(atPath: url.path) else { return nil }
         return url

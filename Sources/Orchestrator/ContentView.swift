@@ -111,6 +111,17 @@ struct ContentView: View {
             .allowsHitTesting(state.currentTab == .audio)
             .environment(\.screenIsShown, state.currentTab == .audio)
             .background(PerfRenderProbe(label: "AppShellLayout.audio"))
+
+            // Wallpaper: the controls of the live wallpaper. The wallpaper
+            // itself is the helper process (`WallpaperController`), so it
+            // goes on whatever tab shows.
+            WhileShown { WallpaperScreen() }
+                // The dock floats over the page.
+                .safeAreaBar(edge: .bottom) { AppTabsBar() }
+            .opacity(state.currentTab == .wallpaper ? 1 : 0)
+            .allowsHitTesting(state.currentTab == .wallpaper)
+            .environment(\.screenIsShown, state.currentTab == .wallpaper)
+            .background(PerfRenderProbe(label: "AppShellLayout.wallpaper"))
         }
         // The sidebar toggle shows only over a tab that has a sidebar.
         .background(SidebarToggleVisibility(hidden: !state.currentTab.hasSidebar).frame(width: 0, height: 0))
@@ -251,7 +262,7 @@ private extension AppTab {
     var hasSidebar: Bool {
         switch self {
         case .projects, .notes, .passwords, .security, .weather: return true
-        case .servers, .assistant, .pullRequests, .audio: return false
+        case .servers, .assistant, .pullRequests, .audio, .wallpaper: return false
         }
     }
 

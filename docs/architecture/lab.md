@@ -35,6 +35,7 @@ name and icon (`scripts/lab-icon.swift` adds an orange LAB band).
 | Phone link (one listener per Mac; the daily driver owns it) | never listens | `PhoneLinkHub.start` |
 | Browser native-host manifests | never installed or rewritten | `BrowserExtensionInstaller` |
 | Security auto-fix agents (they open PRs) | queue never pumps (manual Fix still works) | `SecurityEngine.pumpAutoFix` |
+| The live wallpaper (desktop windows on every screen) | **not** switched off: the Lab runs its own helper with its own settings, off until switched on in its Wallpaper tab; while on it draws over the daily driver's | `WallpaperController` |
 | Project `.claude/settings.local.json` hooks | left alone when the daily driver already set them, except the `orc homework` blocks a daily driver without the homework check never wrote: those are added | `ClaudeTerminal.ensureProjectHook` |
 
 The hooks file needs no more than that: `orc` routes by

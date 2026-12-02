@@ -12,8 +12,8 @@ public struct FeatureCreation: Sendable, Equatable {
 extension FeatureCatalog {
     /// The bundled feature template (`Resources/template/feature`).
     static var bundledTemplate: URL? {
-        Bundle.module.url(forResource: "feature", withExtension: nil, subdirectory: "Resources/template")
-            ?? Bundle.module.url(forResource: "feature", withExtension: nil, subdirectory: "template")
+        Bundle.docsResources.url(forResource: "feature", withExtension: nil, subdirectory: "Resources/template")
+            ?? Bundle.docsResources.url(forResource: "feature", withExtension: nil, subdirectory: "template")
     }
 
     /// Creates `features/<id>/` from the bundled template. Never overwrites a file, so it also

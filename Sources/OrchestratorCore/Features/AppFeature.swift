@@ -18,6 +18,7 @@ public enum AppFeature: String, CaseIterable, Identifiable, Sendable {
     case security
     case audio
     case weather
+    case wallpaper
     /// Dictation into any app (⌥Space): on-device speech to text.
     case dictation
     /// Agents read their end-of-turn summary aloud: on-device text to speech.
@@ -59,6 +60,7 @@ public enum AppFeature: String, CaseIterable, Identifiable, Sendable {
         case .security: return "Known vulnerabilities and outdated dependencies across your projects."
         case .audio: return "A player for audio and video, with YouTube downloads."
         case .weather: return "The forecast for your places, over painted scenes."
+        case .wallpaper: return "A live wallpaper on every desktop: particles, nebulae, Lenia, a sea floor."
         case .dictation: return "Speak into any app with ⌥Space. Runs on this Mac."
         case .narration: return "Agents read their summary aloud when a turn ends. Runs on this Mac."
         }

@@ -74,8 +74,8 @@ public struct ProjectTreeLoader: Sendable {
 
     /// The bundled runner (`Resources/tree/project-tree-runner.mjs`).
     public static var runner: URL? {
-        Bundle.module.url(forResource: "project-tree-runner", withExtension: "mjs", subdirectory: "Resources/tree")
-            ?? Bundle.module.url(forResource: "project-tree-runner", withExtension: "mjs", subdirectory: "tree")
+        Bundle.docsResources.url(forResource: "project-tree-runner", withExtension: "mjs", subdirectory: "Resources/tree")
+            ?? Bundle.docsResources.url(forResource: "project-tree-runner", withExtension: "mjs", subdirectory: "tree")
     }
 
     /// The project's tree with its features; nil when the profile names no `tree` module.

@@ -35,7 +35,7 @@ public enum LocalhostSubdomains {
         ) {
             return url.path
         }
-        if let url = Bundle.module.url(
+        if let url = Bundle.coreResources.url(
             forResource: "setup-local-https",
             withExtension: "sh",
             subdirectory: "localhost-subdomains"

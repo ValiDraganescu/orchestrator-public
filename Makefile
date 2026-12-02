@@ -7,6 +7,8 @@ BUILD_DIR := .build
 APP_BUNDLE := $(BUILD_DIR)/$(APP_NAME).app
 TEST_APP_BUNDLE := $(BUILD_DIR)/$(TEST_APP_NAME).app
 LAB_BUNDLE := $(BUILD_DIR)/$(LAB_NAME).app
+# Nested code: signed before the bundle around it.
+WALLPAPER_HELPER := $(APP_BUNDLE)/Contents/Helpers/FlowWallpaper.app
 LAB_ICON := $(BUILD_DIR)/$(LAB_NAME).icns
 DESIGNLAB_BUNDLE := $(BUILD_DIR)/$(DESIGNLAB_NAME).app
 
@@ -19,7 +21,7 @@ INSTALL_DIR := /Applications
 INSTALLED_APP := $(INSTALL_DIR)/$(APP_NAME).app
 INSTALLED_LAB := $(INSTALL_DIR)/$(LAB_NAME).app
 
-.PHONY: run lint gate test-fast build app install relaunch reopen test-app test-relaunch lab lab-reopen lab-seed clean extension dictation-bench \
+.PHONY: dist run lint gate test-fast build app install relaunch reopen test-app test-relaunch lab lab-reopen lab-seed clean extension dictation-bench \
         designlab designlab-app designlab-relaunch codesign-setup treemap-proto
 
 # Stable code-signing identity for the dev loop. Must carry a TEAM ID:
@@ -83,7 +85,7 @@ build: lint
 # count toward that run (STEP_TIME_NESTED).
 app: lint
 	@[ -n "$$STEP_TIME_NESTED" ] || scripts/step-time.sh start app
-	swift build --manifest-cache none -c $(CONFIG)
+	swift build --manifest-cache none -c $(CONFIG) $(SWIFT_BUILD_FLAGS)
 	@scripts/step-time.sh swift-build
 	rm -rf $(APP_BUNDLE)
 	mkdir -p $(APP_BUNDLE)/Contents/MacOS
@@ -97,21 +99,33 @@ app: lint
 	cp -R Sources/OrchestratorSyntax/Resources/syntax-queries $(APP_BUNDLE)/Contents/Resources/syntax-queries
 	cp -R Sources/OrchestratorWeather/Resources/Paintings $(APP_BUNDLE)/Contents/Resources/Paintings
 	cp -R Resources/Welcome $(APP_BUNDLE)/Contents/Resources/Welcome
+	@# SwiftPM's resource bundles of our own modules: without a copy in the app,
+	@# Bundle.module falls back to this build folder and traps on any other Mac
+	@# (Bundle.coreResources / .docsResources read these).
+	cp -R $(BUILD_DIR)/$(CONFIG)/Orchestrator_OrchestratorCore.bundle $(APP_BUNDLE)/Contents/Resources/Orchestrator_OrchestratorCore.bundle
+	cp -R $(BUILD_DIR)/$(CONFIG)/Orchestrator_OrchestratorProjectDocs.bundle $(APP_BUNDLE)/Contents/Resources/Orchestrator_OrchestratorProjectDocs.bundle
 	cp $(BUILD_DIR)/$(CONFIG)/$(APP_NAME) $(APP_BUNDLE)/Contents/MacOS/$(APP_NAME)
 	cp $(BUILD_DIR)/$(CONFIG)/orc $(APP_BUNDLE)/Contents/MacOS/orc
+	@# The live wallpaper: a helper app of its own inside the bundle (the
+	@# Wallpaper tab starts it; Sources/FlowWallpaper/CLAUDE.md). Its pictures
+	@# and meshes sit in its own Resources, where its Bundle.main finds them.
+	mkdir -p $(WALLPAPER_HELPER)/Contents/MacOS $(WALLPAPER_HELPER)/Contents/Resources
+	cp $(BUILD_DIR)/$(CONFIG)/FlowWallpaper $(WALLPAPER_HELPER)/Contents/MacOS/FlowWallpaper
+	cp Resources/FlowWallpaper-Info.plist $(WALLPAPER_HELPER)/Contents/Info.plist
+	cp Sources/FlowWallpaper/Assets/*.jpg Sources/FlowWallpaper/Assets/*.mesh $(WALLPAPER_HELPER)/Contents/Resources/
 	@scripts/step-time.sh bundle
 	@echo '::orc::step name=Sign pct=80'
 	@if [ -n '$(DEV_IDENTITY_HASH)' ]; then \
 		echo "codesign: signing with stable identity '$(DEV_IDENTITY)' ($(DEV_IDENTITY_HASH))"; \
-		codesign --force --sign '$(DEV_IDENTITY_HASH)' --timestamp=none $(APP_BUNDLE); \
+		codesign --force --sign '$(DEV_IDENTITY_HASH)' --timestamp=none $(WALLPAPER_HELPER) && codesign --force --sign '$(DEV_IDENTITY_HASH)' --timestamp=none $(APP_BUNDLE); \
 	elif [ -n '$(FALLBACK_IDENTITY_HASH)' ]; then \
 		echo "codesign: '$(DEV_IDENTITY)' not found — falling back to '$(FALLBACK_IDENTITY)'"; \
 		echo "          (no team ID: the login keychain will re-prompt after each rebuild)."; \
-		codesign --force --sign '$(FALLBACK_IDENTITY_HASH)' --timestamp=none $(APP_BUNDLE); \
+		codesign --force --sign '$(FALLBACK_IDENTITY_HASH)' --timestamp=none $(WALLPAPER_HELPER) && codesign --force --sign '$(FALLBACK_IDENTITY_HASH)' --timestamp=none $(APP_BUNDLE); \
 	else \
 		echo "codesign: no stable identity found — ad-hoc signing (keychain will re-prompt on each rebuild)."; \
 		echo "          run 'make codesign-setup' once to fix this."; \
-		codesign --force --sign - --timestamp=none $(APP_BUNDLE); \
+		codesign --force --sign - --timestamp=none $(WALLPAPER_HELPER) && codesign --force --sign - --timestamp=none $(APP_BUNDLE); \
 	fi
 	@scripts/step-time.sh sign
 	@[ -n "$$STEP_TIME_NESTED" ] || scripts/step-time.sh end
@@ -305,6 +319,11 @@ lab-seed:
 TCC ?= All
 tcc-reset:
 	tccutil reset $(TCC) com.orchestrator.Orchestrator
+
+# The app other people can install: Developer ID, hardened runtime, zipped,
+# notarized when the notary profile exists (scripts/dist.sh).
+dist:
+	@scripts/dist.sh
 
 clean:
 	rm -rf $(BUILD_DIR)

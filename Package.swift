@@ -272,6 +272,20 @@ let package = Package(
             path: "Sources/DesignLab",
             swiftSettings: swiftSettings
         ),
+        // The live wallpaper: a helper app inside the bundle
+        // (Contents/Helpers/FlowWallpaper.app), driven by the Wallpaper tab.
+        // Copied from the standalone Flow Wallpaper, so it keeps plain
+        // Swift 5 settings; its pictures and meshes (Assets) are copied
+        // into the helper's Resources by `make app`, not by SwiftPM.
+        .executableTarget(
+            name: "FlowWallpaper",
+            dependencies: [
+                "OrchestratorShared",
+            ],
+            path: "Sources/FlowWallpaper",
+            exclude: agentDocs(in: "Sources/FlowWallpaper") + ["Assets"],
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
         .executableTarget(
             name: "orc",
             dependencies: [

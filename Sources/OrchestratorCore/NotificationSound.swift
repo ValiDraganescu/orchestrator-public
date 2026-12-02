@@ -35,7 +35,7 @@ public enum NotificationSound {
         if let u = Bundle.main.url(forResource: name, withExtension: ext) {
             return NSSound(contentsOf: u, byReference: true)
         }
-        if let u = Bundle.module.url(forResource: name, withExtension: ext) {
+        if let u = Bundle.coreResources.url(forResource: name, withExtension: ext) {
             return NSSound(contentsOf: u, byReference: true)
         }
         // Defensive fallback: walk up from the executable looking for the

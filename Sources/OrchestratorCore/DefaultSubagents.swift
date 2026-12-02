@@ -38,7 +38,7 @@ public enum DefaultSubagents {
     }
 
     private static func loadResource(_ name: String) -> String {
-        guard let url = Bundle.module.url(
+        guard let url = Bundle.coreResources.url(
             forResource: name,
             withExtension: "md",
             subdirectory: "default-subagents"

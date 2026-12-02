@@ -154,7 +154,7 @@ extension DefaultSkills {
     /// `scripts/skill-hashes.sh`; `make lint` fails when a bundled file is
     /// not in it).
     public static let shippedHashes: Set<String> = {
-        guard let url = Bundle.module.url(forResource: "shipped-hashes", withExtension: "txt", subdirectory: "default-skills"),
+        guard let url = Bundle.coreResources.url(forResource: "shipped-hashes", withExtension: "txt", subdirectory: "default-skills"),
               let text = try? String(contentsOf: url, encoding: .utf8) else { return [] }
         return Set(text.split(whereSeparator: \.isNewline).map(String.init).filter { $0.count == 40 && !$0.hasPrefix("#") })
     }()

@@ -104,8 +104,8 @@ public enum DocsPageResolver {
         guard bundledAssets.contains(name) else { return nil }
         let ext = (name as NSString).pathExtension
         let base = (name as NSString).deletingPathExtension
-        return Bundle.module.url(forResource: base, withExtension: ext, subdirectory: "Resources/web")
-            ?? Bundle.module.url(forResource: base, withExtension: ext, subdirectory: "web")
+        return Bundle.docsResources.url(forResource: base, withExtension: ext, subdirectory: "Resources/web")
+            ?? Bundle.docsResources.url(forResource: base, withExtension: ext, subdirectory: "web")
     }
 
     // MARK: - Paths

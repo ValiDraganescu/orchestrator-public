@@ -70,7 +70,7 @@ public enum DefaultSkills {
     /// `template/.gitignore` and `.gitkeep` placeholders the scaffold
     /// depends on) — only `.DS_Store` droppings are filtered.
     private static func loadDirectory(_ name: String) -> [File] {
-        guard let dirURL = Bundle.module.url(
+        guard let dirURL = Bundle.coreResources.url(
             forResource: name,
             withExtension: nil,
             subdirectory: "default-skills"
