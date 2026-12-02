@@ -1,0 +1,18 @@
+# syntax=docker/dockerfile:1
+ARG BASE_TAG=3.12-slim
+ARG REGISTRY
+FROM --platform=$BUILDPLATFORM python:${BASE_TAG} AS builder
+RUN pip install \
+    --no-cache-dir \
+    poetry
+FROM builder AS test
+RUN <<EOT
+FROM not-an-image:1
+echo "heredoc body"
+EOT
+FROM ${REGISTRY:-ghcr.io/acme}/runtime:1.4@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef as Runtime
+COPY --from=builder /app /app
+FROM scratch AS export
+COPY --from=Runtime /app /app
+FROM ${UNDEFINED_ARG}
+FROM localhost:5000/internal/tool

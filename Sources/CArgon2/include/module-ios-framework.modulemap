@@ -1,0 +1,9 @@
+// Framework-qualified variant of module.modulemap for the iOS Xcode build,
+// where CArgon2 is a static framework (see OrchestratoriOS/project.yml).
+// The `framework` qualifier makes clang resolve `argon2.h` against the
+// built CArgon2.framework/Headers/ instead of the modulemap's directory.
+// SwiftPM (the Mac build) keeps using the plain module.modulemap sibling.
+framework module CArgon2 {
+    umbrella header "argon2.h"
+    export *
+}

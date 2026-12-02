@@ -1,0 +1,16 @@
+{
+  "session_id": "ff5c2b88-e587-4637-98b6-75b58f35e0ba",
+  "transcript_path": "<config>/projects/<project>/ff5c2b88-e587-4637-98b6-75b58f35e0ba.jsonl",
+  "cwd": "<spike>/I",
+  "scratchpad_dir": "<tmp>/<project>/ff5c2b88-e587-4637-98b6-75b58f35e0ba/scratchpad",
+  "prompt_id": "d7980002-2877-4861-b5e9-db9b5ec3445f",
+  "permission_mode": "auto",
+  "effort": {
+    "level": "medium"
+  },
+  "hook_event_name": "Stop",
+  "stop_hook_active": false,
+  "last_assistant_message": "SPIKE-CTX: the secret codeword is MANGO-17.",
+  "background_tasks": [],
+  "session_crons": []
+}

@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Option 4 — Sparkle + tree (my actual recommendation).
+  Same hierarchy as option 2, but with one of the children carrying a sparkle
+  glyph (matching the in-app SF Symbol used for Claude terminals in TeamRow).
+  Connects the icon visually to the app's existing iconography.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="bg4" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1f3d4d"/>
+      <stop offset="1" stop-color="#0d1b22"/>
+    </linearGradient>
+    <radialGradient id="root4" cx="0.35" cy="0.3" r="0.85">
+      <stop offset="0" stop-color="#7af0d2"/>
+      <stop offset="1" stop-color="#1f8f73"/>
+    </radialGradient>
+    <radialGradient id="child4plain" cx="0.35" cy="0.3" r="0.85">
+      <stop offset="0" stop-color="#5fc4ea"/>
+      <stop offset="1" stop-color="#2c7aa3"/>
+    </radialGradient>
+    <radialGradient id="child4ai" cx="0.35" cy="0.3" r="0.85">
+      <stop offset="0" stop-color="#c89cff"/>
+      <stop offset="1" stop-color="#7339c7"/>
+    </radialGradient>
+  </defs>
+
+  <rect x="0" y="0" width="1024" height="1024" rx="230" ry="230" fill="url(#bg4)"/>
+
+  <!-- Connecting lines (root → 3 children) -->
+  <g stroke="#5fc4ea" stroke-width="14" stroke-linecap="round" fill="none" opacity="0.55">
+    <path d="M 512 360 L 282 700"/>
+    <path d="M 512 360 L 512 700"/>
+    <path d="M 512 360 L 742 700"/>
+  </g>
+
+  <!-- Root node -->
+  <circle cx="512" cy="320" r="98" fill="url(#root4)"/>
+  <circle cx="512" cy="320" r="98" fill="none" stroke="#a8ffe6" stroke-width="3" opacity="0.6"/>
+
+  <!-- Two plain children + one AI (sparkle) child -->
+  <circle cx="282" cy="740" r="68" fill="url(#child4plain)"/>
+
+  <!-- Middle child: AI/Claude-flavored, larger glow + sparkle on top -->
+  <circle cx="512" cy="740" r="78" fill="url(#child4ai)"/>
+  <circle cx="512" cy="740" r="78" fill="none" stroke="#e6ccff" stroke-width="3" opacity="0.7"/>
+
+  <!-- SF-Symbol-style 4-pointed sparkle, simplified -->
+  <g transform="translate(512 740)" fill="#fff8e6">
+    <!-- Big sparkle -->
+    <path d="M 0 -52 L 12 -12 L 52 0 L 12 12 L 0 52 L -12 12 L -52 0 L -12 -12 Z"/>
+    <!-- Small accent sparkle, top-right -->
+    <g transform="translate(58 -50)">
+      <path d="M 0 -16 L 4 -4 L 16 0 L 4 4 L 0 16 L -4 4 L -16 0 L -4 -4 Z"/>
+    </g>
+  </g>
+
+  <circle cx="742" cy="740" r="68" fill="url(#child4plain)"/>
+</svg>

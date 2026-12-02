@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Option 3 — Terminal prompt with a multiplier.
+  Three stacked `>_` prompts, slightly offset like cards. Reads as "terminal"
+  immediately, but the stack sets it apart from Terminal.app's single chevron.
+  Safe pick.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="bg3" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1f3d4d"/>
+      <stop offset="1" stop-color="#0d1b22"/>
+    </linearGradient>
+    <linearGradient id="card3a" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#283642"/>
+      <stop offset="1" stop-color="#1a242c"/>
+    </linearGradient>
+    <linearGradient id="card3b" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#324554"/>
+      <stop offset="1" stop-color="#1f2c36"/>
+    </linearGradient>
+    <linearGradient id="card3c" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3d5263"/>
+      <stop offset="1" stop-color="#243441"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="0" y="0" width="1024" height="1024" rx="230" ry="230" fill="url(#bg3)"/>
+
+  <!-- Three stacked terminal "cards" — back to front -->
+  <g>
+    <!-- Back card -->
+    <rect x="220" y="240" width="640" height="420" rx="40" fill="url(#card3a)"
+          stroke="#5fc4ea" stroke-width="2" stroke-opacity="0.25"/>
+    <!-- Middle card -->
+    <rect x="180" y="290" width="640" height="420" rx="40" fill="url(#card3b)"
+          stroke="#5fc4ea" stroke-width="2" stroke-opacity="0.4"/>
+    <!-- Front card -->
+    <rect x="140" y="340" width="640" height="420" rx="40" fill="url(#card3c)"
+          stroke="#5fc4ea" stroke-width="2" stroke-opacity="0.6"/>
+  </g>
+
+  <!-- Prompt on the front card: > _ -->
+  <g transform="translate(195 425)" fill="none" stroke="#7af0d2" stroke-width="36" stroke-linecap="round" stroke-linejoin="round">
+    <polyline points="0,40 110,140 0,240"/>
+    <line x1="160" y1="240" x2="370" y2="240"/>
+  </g>
+</svg>

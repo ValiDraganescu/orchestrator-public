@@ -1,0 +1,1 @@
+Claude profiles UI. Read `Sources/OrchestratorCore/ClaudeProfiles/CLAUDE.md` first (location, launch chokepoint, provisioning, login). The login terminal is shared with Grok profiles (`../LoginCommandTerminal.swift`).

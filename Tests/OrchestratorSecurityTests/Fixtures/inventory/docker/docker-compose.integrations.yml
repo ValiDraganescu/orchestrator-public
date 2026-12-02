@@ -1,0 +1,17 @@
+services:
+  integrations-server:
+    build:
+      context: .
+      dockerfile: ./Dockerfile
+    image: acme-bookings:latest
+    restart: always
+    env_file:
+      - .env
+    expose:
+      - "4002"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:4002/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s

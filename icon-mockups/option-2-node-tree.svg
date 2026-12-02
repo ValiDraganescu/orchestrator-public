@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Option 2 — Node tree (my favorite for the standalone version).
+  One filled root node at the top, lines fanning down to three children.
+  Communicates "manages a hierarchy" — matches the actual data model
+  (RootProject → TerminalSession → children).
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="bg2" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1f3d4d"/>
+      <stop offset="1" stop-color="#0d1b22"/>
+    </linearGradient>
+    <radialGradient id="root2" cx="0.35" cy="0.3" r="0.85">
+      <stop offset="0" stop-color="#7af0d2"/>
+      <stop offset="1" stop-color="#1f8f73"/>
+    </radialGradient>
+    <radialGradient id="child2" cx="0.35" cy="0.3" r="0.85">
+      <stop offset="0" stop-color="#5fc4ea"/>
+      <stop offset="1" stop-color="#2c7aa3"/>
+    </radialGradient>
+  </defs>
+
+  <rect x="0" y="0" width="1024" height="1024" rx="230" ry="230" fill="url(#bg2)"/>
+
+  <!-- Connecting lines (root → 3 children) -->
+  <g stroke="#5fc4ea" stroke-width="14" stroke-linecap="round" fill="none" opacity="0.55">
+    <path d="M 512 360 L 282 700"/>
+    <path d="M 512 360 L 512 700"/>
+    <path d="M 512 360 L 742 700"/>
+  </g>
+
+  <!-- Root node (larger, filled, glowing) -->
+  <circle cx="512" cy="320" r="98" fill="url(#root2)"/>
+  <circle cx="512" cy="320" r="98" fill="none" stroke="#a8ffe6" stroke-width="3" opacity="0.6"/>
+
+  <!-- Three children -->
+  <circle cx="282" cy="740" r="68" fill="url(#child2)"/>
+  <circle cx="512" cy="740" r="68" fill="url(#child2)"/>
+  <circle cx="742" cy="740" r="68" fill="url(#child2)"/>
+</svg>

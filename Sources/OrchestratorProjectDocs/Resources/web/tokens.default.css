@@ -1,0 +1,51 @@
+/* The app's default design tokens, for a project without a design system of its own
+   (project.md names the project's token file with `tokens:`). Exactly the tokens the app,
+   page.css, diagram.js and the template's pages use. Light by default; dark with
+   [data-theme="dark"], or [data-theme="system"] when the system prefers dark. */
+:root {
+  color-scheme: light;
+  --color-surface: #f7f7f8;
+  --color-surface-muted: #efeff1;
+  --color-surface-raised: #ffffff;
+  --color-foreground: #1f2024;
+  --color-foreground-muted: #62646c;
+  --color-border: #e1e2e6;
+  --color-border-input: #cfd0d6;
+  --color-primary: #3b4fd8;
+  --color-primary-foreground: #ffffff;
+  --color-primary-subtle: #e9ecfd;
+  --color-primary-ink: #3243b8;
+  --color-ring: #3b4fd8;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --color-surface: #18191c;
+  --color-surface-muted: #202125;
+  --color-surface-raised: #26272b;
+  --color-foreground: #ececef;
+  --color-foreground-muted: #a2a4ad;
+  --color-border: #34363c;
+  --color-border-input: #44464d;
+  --color-primary: #8b9bff;
+  --color-primary-foreground: #14162a;
+  --color-primary-subtle: #2a2f55;
+  --color-primary-ink: #a9b5ff;
+  --color-ring: #8b9bff;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="system"] {
+    color-scheme: dark;
+    --color-surface: #18191c;
+    --color-surface-muted: #202125;
+    --color-surface-raised: #26272b;
+    --color-foreground: #ececef;
+    --color-foreground-muted: #a2a4ad;
+    --color-border: #34363c;
+    --color-border-input: #44464d;
+    --color-primary: #8b9bff;
+    --color-primary-foreground: #14162a;
+    --color-primary-subtle: #2a2f55;
+    --color-primary-ink: #a9b5ff;
+    --color-ring: #8b9bff;
+  }
+}

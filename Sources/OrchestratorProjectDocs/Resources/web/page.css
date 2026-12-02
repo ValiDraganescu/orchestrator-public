@@ -1,0 +1,44 @@
+/* Base styles for a feature's HTML pages: design/<screen>.html and how-it-works.html.
+   Link it after the tokens (the profile's, else tokens.default.css). Only purpose tokens, no raw colours. */
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--color-surface); color: var(--color-foreground); font: 14px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--color-ring); outline-offset: 2px; }
+.wrap { padding: 16px 24px 48px; max-width: 1480px; margin: 0 auto; }
+.mono { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12.5px; }
+.num { font-variant-numeric: tabular-nums; text-align: right; }
+.muted { color: var(--color-foreground-muted); }
+
+/* what the feature adds */
+.new { font-size: 10.5px; font-weight: 600; letter-spacing: 0.04em; color: var(--color-primary); background: var(--color-primary-subtle); border-radius: 4px; padding: 1px 6px; }
+
+/* cards and tables */
+.card { background: var(--color-surface-raised); border: 1px solid var(--color-border); border-radius: 10px; padding: 16px; min-width: 0; }
+.card + .card { margin-top: 14px; }
+.card-h { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+.card-h h3 { font-size: 14px; font-weight: 600; margin: 0; }
+.tw { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th { text-align: left; font-weight: 500; font-size: 12px; color: var(--color-foreground-muted); padding: 6px 8px; border-bottom: 1px solid var(--color-border); white-space: nowrap; }
+td { padding: 8px; border-bottom: 1px solid var(--color-border); vertical-align: top; }
+tr:last-child td { border-bottom: 0; }
+
+/* How it works: one figure per question */
+.doc { max-width: 1100px; }
+.doc h1 { font-size: 20px; margin: 8px 0 4px; }
+.doc > p { color: var(--color-foreground-muted); max-width: 75ch; }
+.fig { margin: 0; }
+.fig h2 { font-size: 15px; margin: 0 0 4px; }
+.fig svg { width: 100%; height: auto; display: block; font-family: inherit; }
+.fig figcaption { font-size: 13px; color: var(--color-foreground-muted); margin-top: 10px; max-width: 75ch; }
+.dg .n { fill: var(--color-surface-raised); stroke: var(--color-border); stroke-width: 1.2; }
+.dg .n.hl { stroke: var(--color-primary); fill: var(--color-primary-subtle); }
+.dg .ln { stroke: var(--color-foreground-muted); stroke-width: 1.5; fill: none; }
+.dg .ln.hl { stroke: var(--color-primary); stroke-width: 2; }
+.dg .dash { stroke-dasharray: 4 4; }
+.dg .t { font-size: 13px; font-weight: 600; fill: var(--color-foreground); }
+.dg .s, .dg .l { font-size: 11px; fill: var(--color-foreground-muted); }
+.dg .l.hl { fill: var(--color-primary); font-weight: 500; }
+.dg .mk { fill: var(--color-foreground-muted); }
+.dg .mk.hl { fill: var(--color-primary); }

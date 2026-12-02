@@ -1,0 +1,144 @@
+[
+ {
+  "additions": 2048,
+  "author": {
+   "id": "MDQ6VXNlcjE=",
+   "is_bot": false,
+   "login": "octocat",
+   "name": "Mona Octocat"
+  },
+  "baseRefName": "main",
+  "changedFiles": 48,
+  "createdAt": "2026-10-15T18:52:56Z",
+  "deletions": 795,
+  "headRefName": "feature/taskm5r-handle-voucher-event-redeem-cancel",
+  "headRefOid": "cc50696660cf4d1e520f67c8fc8552193e6a3a9b",
+  "isDraft": false,
+  "mergedAt": null,
+  "number": 198,
+  "reviewRequests": [
+   {
+    "__typename": "User",
+    "id": "MDQ6VXNlcjU1NTU=",
+    "login": "ValiDraganescu",
+    "name": "Repo Owner"
+   },
+   {
+    "__typename": "Team",
+    "name": "Integrations",
+    "slug": "integrations"
+   }
+  ],
+  "state": "OPEN",
+  "statusCheckRollup": [
+   {
+    "__typename": "CheckRun",
+    "completedAt": "2026-10-16T08:54:38Z",
+    "conclusion": "SUCCESS",
+    "detailsUrl": "https://github.com/acme-corp/bookings-api/actions/runs/38876829286/job/116893777372",
+    "name": "Head commit already tested",
+    "startedAt": "2026-10-16T08:54:34Z",
+    "status": "COMPLETED",
+    "workflowName": "CI"
+   },
+   {
+    "__typename": "CheckRun",
+    "completedAt": "2026-10-16T08:55:35Z",
+    "conclusion": "SUCCESS",
+    "detailsUrl": "https://github.com/acme-corp/bookings-api/actions/runs/38876829286/job/116893812995",
+    "name": "Test",
+    "startedAt": "2026-10-16T08:54:40Z",
+    "status": "COMPLETED",
+    "workflowName": "CI"
+   },
+   {
+    "__typename": "CheckRun",
+    "completedAt": "2026-10-16T08:55:47Z",
+    "conclusion": "SUCCESS",
+    "detailsUrl": "https://github.com/acme-corp/bookings-api/actions/runs/38876829286/job/116893813097",
+    "name": "Lint and typecheck",
+    "startedAt": "2026-10-16T08:54:40Z",
+    "status": "COMPLETED",
+    "workflowName": "CI"
+   },
+   {
+    "__typename": "CheckRun",
+    "completedAt": "2026-10-16T08:55:21Z",
+    "conclusion": "SUCCESS",
+    "detailsUrl": "https://github.com/acme-corp/bookings-api/actions/runs/38876829286/job/116893813092",
+    "name": "Feature specs compile and typecheck",
+    "startedAt": "2026-10-16T08:54:40Z",
+    "status": "COMPLETED",
+    "workflowName": "CI"
+   }
+  ],
+  "title": "feat(vouchers): spend and give back GiftBox vouchers on voucher events",
+  "updatedAt": "2026-10-16T08:54:29Z",
+  "url": "https://github.com/acme-corp/bookings-api/pull/198"
+ },
+ {
+  "additions": 3301,
+  "author": {
+   "id": "MDQ6VXNlcjg4NTMyNzg=",
+   "is_bot": false,
+   "login": "ValiDraganescu",
+   "name": "Repo Owner"
+  },
+  "baseRefName": "main",
+  "changedFiles": 144,
+  "createdAt": "2026-10-15T18:27:01Z",
+  "deletions": 891,
+  "headRefName": "feature/task9d0d-loyalty-sftp-browser",
+  "headRefOid": "ace09214d6a87279a011e40a7844501404102170",
+  "isDraft": false,
+  "mergedAt": null,
+  "number": 197,
+  "reviewRequests": [],
+  "state": "OPEN",
+  "statusCheckRollup": [
+   {
+    "__typename": "CheckRun",
+    "completedAt": "2026-10-16T09:20:27Z",
+    "conclusion": "SUCCESS",
+    "detailsUrl": "https://github.com/acme-corp/bookings-api/actions/runs/38879763328/job/116903402144",
+    "name": "Head commit already tested",
+    "startedAt": "2026-10-16T09:20:23Z",
+    "status": "COMPLETED",
+    "workflowName": "CI"
+   },
+   {
+    "__typename": "CheckRun",
+    "completedAt": "2026-10-16T09:21:29Z",
+    "conclusion": "SUCCESS",
+    "detailsUrl": "https://github.com/acme-corp/bookings-api/actions/runs/38879763328/job/116903442927",
+    "name": "Test",
+    "startedAt": "2026-10-16T09:20:30Z",
+    "status": "COMPLETED",
+    "workflowName": "CI"
+   },
+   {
+    "__typename": "CheckRun",
+    "completedAt": "2026-10-16T09:21:33Z",
+    "conclusion": "SUCCESS",
+    "detailsUrl": "https://github.com/acme-corp/bookings-api/actions/runs/38879763328/job/116903442886",
+    "name": "Lint and typecheck",
+    "startedAt": "2026-10-16T09:20:29Z",
+    "status": "COMPLETED",
+    "workflowName": "CI"
+   },
+   {
+    "__typename": "CheckRun",
+    "completedAt": "2026-10-16T09:21:09Z",
+    "conclusion": "SUCCESS",
+    "detailsUrl": "https://github.com/acme-corp/bookings-api/actions/runs/38879763328/job/116903442914",
+    "name": "Feature specs compile and typecheck",
+    "startedAt": "2026-10-16T09:20:30Z",
+    "status": "COMPLETED",
+    "workflowName": "CI"
+   }
+  ],
+  "title": "feat(loyalty): browse the partner SFTP folder from the Reports page",
+  "updatedAt": "2026-10-16T09:23:06Z",
+  "url": "https://github.com/acme-corp/bookings-api/pull/197"
+ }
+]

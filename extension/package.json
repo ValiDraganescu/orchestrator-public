@@ -1,0 +1,18 @@
+{
+  "name": "orchestrator-extension",
+  "version": "0.7.1",
+  "private": true,
+  "description": "Orchestrator browser extension — password autofill, X drafts, YouTube downloads.",
+  "scripts": {
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "draft-js": "0.11.7",
+    "jsdom": "^25.0.1",
+    "react": "17.0.2",
+    "react-dom": "17.0.2"
+  },
+  "dependencies": {
+    "@mediapipe/tasks-vision": "1.1.1"
+  }
+}

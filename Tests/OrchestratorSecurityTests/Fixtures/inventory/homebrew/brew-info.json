@@ -1,0 +1,32 @@
+{
+  "formulae": [
+    {
+      "name": "openssl@3",
+      "full_name": "openssl@3",
+      "tap": "homebrew/core",
+      "versions": { "stable": "3.4.0", "bottle": true },
+      "installed": [
+        { "version": "3.4.0", "used_options": [], "built_as_bottle": true, "poured_from_bottle": true, "installed_as_dependency": true, "installed_on_request": false }
+      ],
+      "dependencies": ["ca-certificates"]
+    },
+    {
+      "name": "curl",
+      "full_name": "curl",
+      "tap": "homebrew/core",
+      "versions": { "stable": "8.11.0", "bottle": true },
+      "installed": [
+        { "version": "8.11.0", "installed_as_dependency": false, "installed_on_request": true }
+      ],
+      "dependencies": ["openssl@3", "brotli"]
+    },
+    {
+      "name": "not-installed",
+      "installed": []
+    }
+  ],
+  "casks": [
+    { "token": "iterm2", "full_token": "iterm2", "version": "3.5.10", "installed": "3.5.10", "auto_updates": true },
+    { "token": "pending", "version": "1.0", "installed": null }
+  ]
+}

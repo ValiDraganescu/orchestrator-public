@@ -1,0 +1,45 @@
+<idea-plugin>
+    <id>com.orchestrator.idea</id>
+    <name>Orchestrator Team Agents</name>
+    <vendor>Orchestrator</vendor>
+    <description><![CDATA[
+        Spawn Orchestrator team agents (Claude Code workers) in IDEA terminal
+        tabs. Each spawn runs <code>orc adopt</code>, which registers the tab
+        as an external Team member with the running Orchestrator macOS app —
+        channel-reachable, visible in Orchestrator's sidebar — and then boots
+        Claude Code right in the tab.
+    ]]></description>
+
+    <!-- The agent tab is a reworked-terminal tab (the only kind IDEA runs its
+         file-hyperlink filter on), opened through the experimental
+         TerminalToolWindowTabsManager in the terminal plugin's
+         intellij.terminal.frontend content module — which a plugin only
+         sees when it names the module here. Built against 2026.2 (262). -->
+    <dependencies>
+        <plugin id="com.intellij.modules.platform"/>
+        <plugin id="org.jetbrains.plugins.terminal"/>
+        <module name="intellij.terminal.frontend"/>
+    </dependencies>
+
+    <idea-version since-build="262"/>
+
+    <actions>
+        <action id="Orchestrator.SpawnTeamAgent"
+                class="com.orchestrator.idea.SpawnOrcAgentAction"
+                text="New Orc Team Agent…"
+                description="Start an Orchestrator team agent (Claude Code) in a new terminal tab">
+            <add-to-group group-id="ToolsMenu" anchor="first"/>
+            <!-- New-UI main toolbar, right side (next to Settings/Search). -->
+            <add-to-group group-id="MainToolbarRight" anchor="first"/>
+            <keyboard-shortcut keymap="$default" first-keystroke="meta alt O"/>
+        </action>
+        <action id="Orchestrator.SpawnTeamAgentInWorktree"
+                class="com.orchestrator.idea.SpawnOrcWorktreeAgentAction"
+                text="New Orc Team Agent in Worktree…"
+                description="Start an Orchestrator team agent (Claude Code) in a new git worktree">
+            <add-to-group group-id="ToolsMenu" anchor="after" relative-to-action="Orchestrator.SpawnTeamAgent"/>
+            <add-to-group group-id="MainToolbarRight" anchor="after" relative-to-action="Orchestrator.SpawnTeamAgent"/>
+            <keyboard-shortcut keymap="$default" first-keystroke="meta alt shift O"/>
+        </action>
+    </actions>
+</idea-plugin>

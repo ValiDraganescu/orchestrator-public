@@ -1,0 +1,22 @@
+{
+  "name": "ultra-chess",
+  "version": "1.0.0",
+  "description": "Ultra Chess: Gold War — 12×12 fantasy chess vs an AI, WebGPU three.js",
+  "scripts": {
+    "dev": "vite --port 5199",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit"
+  },
+  "license": "ISC",
+  "type": "commonjs",
+  "packageManager": "pnpm@10.33.4",
+  "dependencies": {
+    "three": "^0.185.1"
+  },
+  "devDependencies": {
+    "@types/three": "^0.185.4",
+    "typescript": "^7.0.2",
+    "vite": "^8.2.1"
+  }
+}

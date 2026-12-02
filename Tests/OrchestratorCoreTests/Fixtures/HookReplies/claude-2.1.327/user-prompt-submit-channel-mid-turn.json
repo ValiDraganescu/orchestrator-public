@@ -1,0 +1,10 @@
+{
+  "session_id": "c373e1b0-e6e1-4792-ae4f-4800dfbe0be0",
+  "transcript_path": "<config>/projects/<project>/c373e1b0-e6e1-4792-ae4f-4800dfbe0be0.jsonl",
+  "cwd": "<spike>/M",
+  "scratchpad_dir": "<tmp>/<project>/c373e1b0-e6e1-4792-ae4f-4800dfbe0be0/scratchpad",
+  "prompt_id": "615a352d-6ad3-4c84-8e9c-0b0f4a48de2b",
+  "permission_mode": "bypassPermissions",
+  "hook_event_name": "UserPromptSubmit",
+  "prompt": "<channel source=\"orchestrator\" from=\"homework-spike:3FE3DA9B\" from_session_id=\"3FE3DA9B-439D-4352-950E-C1D8C926628F\" id=\"78161ED3-B3A6-4264-AA94-106030232B26\" timestamp=\"2026-11-18T13:32:36Z\" type=\"task\">\nPROBE-CHANNEL-3 (sent while you are busy): when you finish, also say the word mid.\n</channel>"
+}

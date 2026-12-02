@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleExecutable</key>
+    <string>OrchestratorTest</string>
+    <key>CFBundleIconFile</key>
+    <string>Orchestrator</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.orchestrator.OrchestratorTest</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>OrchestratorTest</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>0.2.0</string>
+    <key>CFBundleVersion</key>
+    <string>2</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>14.0</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSPrincipalClass</key>
+    <string>NSApplication</string>
+    <key>NSRequiresAquaSystemAppearance</key>
+    <false/>
+    <key>NSRemindersFullAccessUsageDescription</key>
+    <string>OrchestratorTest creates and manages native reminders on behalf of your assistant agent.</string>
+    <key>NSRemindersUsageDescription</key>
+    <string>OrchestratorTest creates and manages native reminders on behalf of your assistant agent.</string>
+    <key>NSLocationUsageDescription</key>
+    <string>The Weather tab shows the forecast for where this Mac is (city-level accuracy, only while the tab is used).</string>
+    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>The Weather tab shows the forecast for where this Mac is (city-level accuracy, only while the tab is used).</string>
+    <key>NSAudioCaptureUsageDescription</key>
+    <string>Orchestrator mutes other apps' audio while you dictate or while it speaks, and restores it afterwards.</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>OrchestratorTest listens while the Assistant mic is on so you can speak to your assistant instead of typing.</string>
+</dict>
+</plist>

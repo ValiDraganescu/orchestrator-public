@@ -1,0 +1,83 @@
+# Multi-stage build for the city guide.
+#
+# Layout:
+#   - `deps`    installs all deps with pnpm using a cached store.
+#   - `build`   runs `vite build` to produce `.output/` (Nitro Node bundle).
+#   - `runner`  copies the `.output/` plus a minimal Node runtime and runs it.
+#
+# The runner image runs `node .output/server/index.mjs` as documented in the
+# TanStack Start hosting guide (Nitro / Node.js section). Coolify will build
+# this Dockerfile directly from the repo; no docker-compose is needed at the
+# deploy boundary, but the local `docker-compose.yml` mirrors the runtime.
+
+# Pinned to the Node major declared in .nvmrc. Bump when .nvmrc bumps.
+ARG NODE_VERSION=24
+
+# ---- Stage 1: install dependencies --------------------------------------
+FROM node:${NODE_VERSION}-alpine AS deps
+WORKDIR /app
+
+# pnpm via corepack — same source of truth as the local environment.
+RUN corepack enable && corepack prepare pnpm@latest --activate
+
+# Copy only the files needed to resolve the dependency graph.
+COPY package.json pnpm-lock.yaml* ./
+
+# Use a pnpm fetch cache layer; falls back to install if no lockfile yet.
+RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
+    if [ -f pnpm-lock.yaml ]; then \
+      pnpm install --frozen-lockfile; \
+    else \
+      pnpm install; \
+    fi
+
+# ---- Stage 2: build -----------------------------------------------------
+FROM node:${NODE_VERSION}-alpine AS build
+WORKDIR /app
+RUN corepack enable && corepack prepare pnpm@latest --activate
+
+COPY --from=deps /app/node_modules ./node_modules
+COPY . .
+
+# `vite build` with the nitro plugin produces `.output/` ready for `node`.
+RUN pnpm build
+
+# ---- Stage 3: runner ----------------------------------------------------
+FROM node:${NODE_VERSION}-alpine AS runner
+WORKDIR /app
+
+ENV NODE_ENV=production
+ENV PORT=3000
+
+# Non-root user for runtime.
+RUN addgroup -S app && adduser -S app -G app
+
+COPY --from=build --chown=app:app /app/.output ./.output
+
+# Migration runner inputs — copied alongside the Nitro bundle so the
+# entrypoint can apply pending migrations before the server boots.
+#
+# We run `tsx src/modules/db/cli.ts` from the runner image (`tsx` is in
+# `node_modules` from the `deps` stage). `tsx` honors tsconfig `paths`
+# and extensionless ESM imports — Node's bare `--experimental-strip-types`
+# does NOT, so `cli.ts → migrate.ts → connection.ts → schema.ts → @poi/*`
+# would crash on first boot without it. The bundle stays minimal — we
+# carry `src/`, `tsconfig.json`, `package.json`, and the existing
+# `node_modules` (drizzle/postgres are runtime deps anyway).
+COPY --from=build --chown=app:app /app/package.json ./package.json
+COPY --from=build --chown=app:app /app/node_modules ./node_modules
+COPY --from=build --chown=app:app /app/src ./src
+COPY --from=build --chown=app:app /app/tsconfig.json ./tsconfig.json
+
+USER app
+EXPOSE 3000
+
+# Health check hits the dedicated `/healthz` server route — process
+# liveness only, no DB ping (deep health is a separate route, future PRD).
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD wget -qO- "http://localhost:${PORT}/healthz" >/dev/null 2>&1 || exit 1
+
+# Apply pending DB migrations, then start the Nitro bundle. If migrations
+# fail, the container exits non-zero and Coolify retries — DO NOT swallow
+# the error.
+CMD ["sh", "-c", "node_modules/.bin/tsx src/modules/db/cli.ts && node .output/server/index.mjs"]

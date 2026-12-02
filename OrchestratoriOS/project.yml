@@ -1,0 +1,256 @@
+name: OrchestratoriOS
+options:
+  bundleIdPrefix: com.valentineos
+  deploymentTarget:
+    iOS: "26.0"
+  createIntermediateGroups: true
+  generateEmptyDirectories: false
+  defaultConfig: Debug
+  developmentLanguage: en
+  groupSortPosition: top
+
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    IPHONEOS_DEPLOYMENT_TARGET: "26.0"
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+    CODE_SIGN_STYLE: Automatic
+    CODE_SIGN_IDENTITY: "Apple Development"
+    DEVELOPMENT_TEAM: "29X2UGCTM8"
+    ENABLE_PREVIEWS: YES
+
+packages:
+  CryptoSwift:
+    url: https://github.com/krzyzanowskim/CryptoSwift.git
+    from: "1.8.3"
+
+# Targets reference shared Mac sources via explicit per-file paths so the
+# project doesn't pull in the entire ../Sources tree.
+targets:
+  OrchestratoriOS:
+    type: application
+    platform: iOS
+    deploymentTarget: "26.0"
+
+    # Source layout. Shared files are referenced (NOT copied) by pointing
+    # at their original Sources/Orchestrator/... paths — they live with
+    # the Mac sources but are linked into the iOS target. Files that
+    # genuinely depend on AppKit / NSApplication (the QR sheet,
+    # the CSVImportView SwiftUI view inside CSVImporter.swift) are gated
+    # with `#if os(macOS)` in the source itself, so we just include the
+    # file.
+    sources:
+      - path: OrchestratoriOS
+        excludes:
+          - "Resources/Info.plist"
+          - "OrchestratoriOS.entitlements"
+          - "**/*.md"
+      # Shared phone-link sources — the wire types, the TLS-PSK transport
+      # and the client. Platform-agnostic, linked into iOS unchanged from
+      # Sources/OrchestratorCore/PhoneLink/ (the Mac-only hub, store and
+      # device registry stay out).
+      - path: ../Sources/OrchestratorCore/PhoneLink/LinkWire.swift
+        type: file
+      - path: ../Sources/OrchestratorCore/PhoneLink/LinkTransport.swift
+        type: file
+      - path: ../Sources/OrchestratorCore/PhoneLink/LinkPeer.swift
+        type: file
+      - path: ../Sources/OrchestratorCore/PhoneLink/LinkPendingRequests.swift
+        type: file
+      - path: ../Sources/OrchestratorCore/PhoneLink/LinkBackoff.swift
+        type: file
+      - path: ../Sources/OrchestratorCore/PhoneLink/LinkClient.swift
+        type: file
+      - path: ../Sources/OrchestratorCore/PhoneLink/VaultSyncChannel.swift
+        type: file
+      - path: ../Sources/OrchestratorCore/PhoneLink/AlarmModels.swift
+        type: file
+      # Shared PasswordManager sources. PullMerge is the rev-gated pull.
+      - path: ../Sources/OrchestratorPasswordManager/PasswordManagerViewModel.swift
+        type: file
+      - path: ../Sources/OrchestratorPasswordManager/PasswordManagerViewModel+Attachments.swift
+        type: file
+      - path: ../Sources/OrchestratorPasswordManager/PasswordManagerViewModel+Secrets.swift
+        type: file
+      - path: ../Sources/OrchestratorPasswordManager/PasswordManagerViewModel+Age.swift
+        type: file
+      - path: ../Sources/OrchestratorPasswordManager/Age
+        type: group
+        excludes:
+          - "*.md"
+      - path: ../Sources/OrchestratorPasswordManager/VaultEntryCodec.swift
+        type: file
+      - path: ../Sources/OrchestratorPasswordManager/PullMerge.swift
+        type: file
+      - path: ../Sources/OrchestratorPasswordManager/SecureClipboard.swift
+        type: file
+      - path: ../Sources/OrchestratorPasswordManager/Database
+        type: group
+      - path: ../Sources/OrchestratorPasswordManager/Keychain
+        type: group
+      - path: ../Sources/OrchestratorPasswordManager/Models
+        type: group
+      - path: ../Sources/OrchestratorPasswordManager/TOTP
+        type: group
+      - path: ../Sources/OrchestratorPasswordManager/Migration/CSVImporter.swift
+        type: file
+      # The Weather tab's shared code (model, scene, map, cards), the same
+      # files the Mac builds as the OrchestratorWeather SwiftPM target. The
+      # paintings are a folder resource (`Paintings/` in the bundle), read by
+      # ScenePaintings.
+      - path: ../Sources/OrchestratorWeather
+        type: group
+        excludes:
+          - "**/*.md"
+          - "Resources/**"
+      - path: ../Sources/OrchestratorWeather/Resources/Paintings
+        type: folder
+        buildPhase: resources
+      # The widget's views, for the debug widget gallery (-WeatherWidgetGallery).
+      - path: OrchestratorWeatherWidget/WeatherWidgetViews.swift
+        type: file
+      - path: OrchestratorWeatherWidget/WeatherWidgetProvider.swift
+        type: file
+      - path: OrchestratorWeatherWidget/SevereWeatherActivityWidget.swift
+        type: file
+
+    dependencies:
+      - package: CryptoSwift
+      - sdk: AVFoundation.framework
+      - sdk: LocalAuthentication.framework
+      - sdk: AlarmKit.framework
+      - target: CArgon2
+      - target: OrchestratorWeatherWidget
+
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.valentineos.orchestratoriOS
+        INFOPLIST_FILE: OrchestratoriOS/Resources/Info.plist
+        CODE_SIGN_ENTITLEMENTS: OrchestratoriOS/OrchestratoriOS.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_OBJC_BRIDGING_HEADER: ""
+        ENABLE_BITCODE: NO
+
+  # Home and Lock Screen weather widgets. Shares the Weather tab's model
+  # files and reads the app's forecasts from the App Group.
+  OrchestratorWeatherWidget:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "26.0"
+    sources:
+      - path: OrchestratorWeatherWidget
+        excludes:
+          - "Info.plist"
+          - "OrchestratorWeatherWidget.entitlements"
+      # Shared with the app and the Mac (Sources/OrchestratorWeather). The
+      # paintings come from the widget's own catalog (1024 px copies).
+      - path: ../Sources/OrchestratorWeather/Model/WeatherModels.swift
+        type: file
+      - path: ../Sources/OrchestratorWeather/Model/WeatherCondition.swift
+        type: file
+      - path: ../Sources/OrchestratorWeather/Model/WeatherUnits.swift
+        type: file
+      - path: ../Sources/OrchestratorWeather/Model/WeatherClient.swift
+        type: file
+      - path: ../Sources/OrchestratorWeather/Model/ClimateNormals.swift
+        type: file
+      - path: ../Sources/OrchestratorWeather/Model/WeatherShared.swift
+        type: file
+      - path: ../Sources/OrchestratorWeather/Scene/SceneContext.swift
+        type: file
+      - path: ../Sources/OrchestratorWeather/Scene/ScenePaintings.swift
+        type: file
+      - path: OrchestratoriOS/Weather/LockScreen/SevereHazard.swift
+        type: file
+      - path: OrchestratoriOS/Weather/LockScreen/SevereWeatherAttributes.swift
+        type: file
+    dependencies:
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+      - sdk: ActivityKit.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.valentineos.orchestratoriOS.weatherwidget
+        INFOPLIST_FILE: OrchestratorWeatherWidget/Info.plist
+        CODE_SIGN_ENTITLEMENTS: OrchestratorWeatherWidget/OrchestratorWeatherWidget.entitlements
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SKIP_INSTALL: YES
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: ""
+
+  # Dev tool: drives the iPhone from the Mac (Remote/RemoteControl.swift +
+  # Tools/remote-server.py), since iPhone Mirroring is off in the EU.
+  OrchestratorRemote:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: "26.0"
+    sources:
+      - path: Remote
+    dependencies:
+      - target: OrchestratoriOS
+    info:
+      path: Remote/Info.plist
+      properties:
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+          NSAllowsLocalNetworking: true
+        NSLocalNetworkUsageDescription: "Remote control from the paired Mac."
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.valentineos.orchestratoriOS.remote
+        TEST_TARGET_NAME: OrchestratoriOS
+
+  CArgon2:
+    type: framework.static
+    platform: iOS
+    deploymentTarget: "26.0"
+    sources:
+      - path: ../Sources/CArgon2/src
+        type: group
+        compilerFlags: ["-DARGON2_NO_THREADS"]
+        # Internal headers — public would copy them into the framework's
+        # Headers/ and trip "umbrella header does not include header X".
+        headerVisibility: project
+        excludes:
+          # Duplicate of include/argon2.h — two copies in the project would
+          # race the framework's Headers/ copy step. The compiler still
+          # finds it on disk via HEADER_SEARCH_PATHS.
+          - "argon2.h"
+      - path: ../Sources/CArgon2/include
+        type: group
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        DEFINES_MODULE: YES
+        MODULEMAP_FILE: ../Sources/CArgon2/include/module-ios-framework.modulemap
+        HEADER_SEARCH_PATHS:
+          - ../Sources/CArgon2/include
+          - ../Sources/CArgon2/src
+          - ../Sources/CArgon2/src/blake2
+        GCC_PREPROCESSOR_DEFINITIONS:
+          - "$(inherited)"
+          - ARGON2_NO_THREADS=1
+        OTHER_CFLAGS:
+          - "-DARGON2_NO_THREADS"
+        CLANG_ENABLE_MODULES: YES
+        SUPPORTED_PLATFORMS: "iphoneos iphonesimulator"
+
+schemes:
+  OrchestratoriOS:
+    build:
+      targets:
+        OrchestratoriOS: all
+    run:
+      config: Debug
+    archive:
+      config: Release
+  OrchestratorRemote:
+    build:
+      targets:
+        OrchestratoriOS: [test]
+        OrchestratorRemote: [test]
+    test:
+      config: Debug
+      targets:
+        - OrchestratorRemote

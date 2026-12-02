@@ -1,0 +1,47 @@
+# OrchestratorWeather
+
+The Weather tab's code and paintings, **one copy for two apps**: a SwiftPM library of the Mac package, and the same files listed by path in the iPhone app (`OrchestratoriOS/project.yml`, a `group` of this folder). What the data, the alerts, the map and the look do is written up in `OrchestratoriOS/OrchestratoriOS/Weather/CLAUDE.md`. This file covers what is shared, the seams between the platforms, and how to add things. Decisions: the weather-tab feature folder in the project docs (`features/weather-tab/decisions.md`, D2, D3, D8, D10).
+
+## What's here, what isn't
+
+| Folder | Holds |
+|---|---|
+| `Model/` | `WeatherClient` (Open-Meteo), `WeatherStore`, `WeatherAlertsClient` + `WeatherAlert`, `ClimateNormals`, `WeatherUnits` / `WeatherFormat`, `WeatherCondition`, `MoonPhase`, `LocationProvider`, `WeatherSnapshot` (the iPhone's widget hand-off) |
+| `Scene/` | `SceneContext`, `ScenePaintings` (the loader), the still `WeatherSceneView`, `PaintedWeather` (grey sky, dimmed land, fog, the cloud deck), `CloudBank`, `LandscapePainter` + `ScenePalette` (the fallback), `GlassTint` |
+| `Map/` | `WeatherMapTimeline` / `WeatherMapFrame` / sources, `WeatherTileOverlay` + `WeatherTileCache`, `WeatherRadarMap`, `WeatherMapScreen`, `PrecipitationMapCard` |
+| `Views/` | `WeatherCard` + `weatherPanel()`, Hourly, Next hour, 10-day, Alerts, `Tiles/`, `Details/` (day details), `WeatherPageView` (the iPhone's page) with `WeatherHero` and `OpenMeteoCredit` for other layouts |
+| `Resources/Paintings/` | the 72 scene JPGs |
+
+These stay in the iPhone folder: `LockScreen/`, the widget gallery, `WeatherNotifier`, `WeatherRootView` (the swiping pages), `WeatherLocationListView` (edit mode, the navigation-bar search, the Lock Screen and notification menu), and `Scene/SceneMotion.swift` (every per-frame layer).
+
+## The platform seams
+
+- **Nothing here loops per frame** (D10). `WeatherSceneView` draws a still scene. What moves comes from the `weatherSceneMotion` environment value (`WeatherSceneMotion`: the cloud deck, the lightning flash, rain or snow), which defaults to `.still`. The iPhone sets `.phone` (`SceneMotion.swift`: `TimelineView(.animation)` layers); the Mac sets `.mac` (`Sources/Orchestrator/Views/Weather/Scene/`: Core Animation layers, the clouds the shared `CloudBank` drawn once and slid). `WeatherSceneView` lays `PaintedWeather` (and the flash over a painted sky) in the painting's own aspect-fill frame (`PaintingFrame`), so its fractions (horizon, cloud rows, fog) land on the painting at any pane shape; on the iPhone that frame is about the screen. Rain and snow fall over the view itself (D14). `NoPerFrameAnimationTests.testSharedWeatherCodeHasNoPerFrameViews` fails on a `TimelineView(.animation` here.
+- **UIKit / AppKit**: `#if canImport(UIKit)` in `WeatherRadarMap` (`UIViewRepresentable` / `NSViewRepresentable` over the same `makeMap` / `update` and coordinator; the pin label in a `UIHostingController` / `NSHostingView`) and in `ScenePaintings` (the widget's asset-catalog fallback). Images are `CGImage` everywhere: the paintings, `WeatherSceneView.classic`, the map tiles (ImageIO / CoreGraphics, no `UIImage`).
+- **iOS-only SwiftUI** (`fullScreenCover`, `navigationBarTitleDisplayMode`) sits under `#if os(iOS)`. `PrecipitationMapCard` calls `openWeatherMap` when an app sets it (the Mac shows the map in its pane), and opens the iPhone's full-screen cover otherwise.
+- **iPhone side effects of a fetch**: `WeatherStore.onAlertsFetched` (`@MainActor`, set by `WeatherStore.phone()` in `WeatherRootView.swift`) marks warnings seen for the notifier and syncs the red-warning Live Activity. `UIApplication` is not referenced here. The widget snapshot (`shareSnapshot`) is `#if os(iOS)`.
+- **Storage** (D8): places, the selected page and the unit are in `UserDefaults.standard` under the same keys on both (`WeatherPlaces`, `WeatherCurrentPlace`, `WeatherSelectedPlace`, `WeatherFahrenheit`). Each app's defaults are its own (Lab and the test app have their own bundle ids). The caches (`weather-cache.json`, `weather-normals.json`, `weather-alerts.json`) are in Application Support itself on the iPhone (where they always were) and in `<App Support>/<AppSupportNamespace.name>/Weather/` on the Mac (`#if canImport(OrchestratorShared)` in `WeatherStore.supportFile`). Map tiles are cached in Caches/`weather-tiles` on both.
+- **Seams the Mac tab uses** (`Sources/Orchestrator/Views/Weather/CLAUDE.md`): `WeatherStore(defaults:directory:locate:fetches:)` (its own defaults suite and cache folder, a `WeatherLocationFix` source, `fetches: false` for fixtures: nothing leaves the app, not even a reverse-geocoding request); `WeatherHero(…, place:)` puts the name under the date line (the Mac page has no location bar); `WeatherMapScreen(…, onBack:)` shows a "‹ Place" button with Escape instead of Close, and keeps its dark scheme to itself (a `preferredColorScheme` in a pane turns the whole window dark); `weatherMapTimeline` (environment) is where the map's frames come from, a test gives a fixed timeline; `macPlainButton()` drops the Mac's button bezel on the map's glass controls; `WeatherDayDetailView` draws its metric menu and Done in the sheet on macOS (a Mac sheet shows no `principal` toolbar item). The hourly strip uses `.scrollIndicators(.never)`: the Mac shows `.hidden` bars when "always show scroll bars" is on.
+- **`#if canImport(OrchestratorShared)`** gates the only Mac-package dependency, as the other shared files do (`OrchestratoriOS/README.md`). `#if SWIFT_PACKAGE` is used only for `Bundle.module`.
+- **Access**: everything the Mac uses is `public` (harmless in the iPhone's single module). A view or value the Mac builds needs a `public init`: SwiftPM doesn't make memberwise initialisers public.
+
+## Data quirks the views handle
+
+- **Polar day and night**: Open-Meteo sends a polar day as sunrise at midnight and sunset at the next midnight, a polar night as both at midnight. `DayForecast.polarSun` names them; `actualSunrise` / `actualSunset` are nil then. Read those, not `sunrise` / `sunset`, wherever a real sunrise is meant (the hourly strip, the Sun tile, `SceneContext.phase`). `PolarSunTests`.
+- **The next day**: a time in a sentence ("Rain expected …") says "tomorrow" when it is on the place's next day (`HourlyForecastCard.around`, also the map card). `HourlySummaryTests`.
+- **One rain rule** (D15): the Hourly card's sentence and the Precipitation map card's come from `WeatherForecast.precipitationOutlook(from:)` (wet now → the first dry hour; dry now → the first precipitation code at ≥ 40 %, 24 hours ahead), so they never disagree. Don't give a card its own threshold. `PrecipitationAgreementTests`.
+- **Forecast-map seams** (accepted): WeatherAPI.com's forecast tiles are blurred one by one in `WeatherTileCache`, so their edges show as straight lines on the forecast frames. A known limit of those tiles, not a bug.
+- Open-Meteo's search has no "Kiritimati" and spells the Covasna town "Sfantu Gheorghe" (no diacritics); that is the data, not the app.
+
+## Paintings (D3)
+
+- `Resources/Paintings/scene-<season>-<phase>[-<weather>][-1k|-2k].jpg`: 16 clear-sky paintings at 1024×2048, and their weather versions (rain, storm, fog for every season, snow and frozen for winter) at 704×1408 (`-1k`).
+- One loader, `ScenePaintings.image(named:)`, called through `SceneContext.painting()`. It asks for the name without the resolution and takes `<name>.jpg`, `-2k.jpg` or `-1k.jpg`. It looks in `Bundle.main`'s `Paintings/` first (the iPhone app's folder resource; the Mac `.app`'s copy, made by the Makefile's `app` and `test-app` recipes and inherited by `lab`). Next it tries SwiftPM's `Bundle.module` (`swift run`, tests), then, on iOS, `UIImage(named:)` (the widget's own 1024 px catalog copies). Decoded images are kept in an `NSCache` (96 MB).
+- **Adding or redoing one**: the `weather-paintings` skill and `OrchestratoriOS/Tools/paintings.py build`, which write the file here and the widget's copy. A new weather also needs a `SceneContext.PaintedSky` case. `ScenePaintingsTests` checks that every name `SceneContext` can ask for is a 1:2 file in this folder. A missing file never errors in the app: it silently falls back to the clear-sky painting or the drawn landscape.
+- SwiftPM doesn't compile asset catalogs (`swift build` has no `actool`), and a target can't reference files outside its folder. That is why the paintings are plain files here and the iPhone reads them as a folder, not from `Assets.xcassets`.
+
+## Building and checking
+
+- Mac: `swift build --target OrchestratorWeather`; the gate builds and tests it (`OrchestratorWeatherTests`).
+- iPhone: from `OrchestratoriOS/`, `nix-shell --packages xcodegen --run "xcodegen generate"`, then `xcodebuild … -destination 'platform=iOS Simulator,name=iPhone 17 Pro' build` and `-destination 'generic/platform=iOS' build`. A file added here reaches the iPhone app on the next `xcodegen generate` (the app takes the whole folder). The widget lists its files one by one in `project.yml`.
+- Text uses `.scaledFont(...)`, never `.font(...)` (D13; `ScaledFontTests` scans this folder). On the Mac it is `OrchestratorUI`'s (imported under `#if canImport(OrchestratorUI)`) and follows ⇧⌘+ / ⇧⌘−; on the iPhone `OrchestratoriOS/OrchestratoriOS/Weather/ScaledFont.swift` maps it to `.font(...)` (`AppFont` = `Font`), so the phone keeps Dynamic Type.

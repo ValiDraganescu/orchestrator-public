@@ -1,0 +1,21 @@
+# compose spec file
+services:
+  api:
+    build:
+      context: ./services/api
+      dockerfile: Dockerfile.prod
+    image: acme/api:local
+    ports:
+      - "8080:8080"
+  worker:
+    build: ./services/worker
+  db:
+    image: "postgres:16.4"
+    environment:
+      - POSTGRES_PASSWORD=x
+  cache:
+    image: ${CACHE_IMAGE:-valkey/valkey:8-alpine}
+  broken:
+    image: ${NO_DEFAULT}
+  registry:
+    image: localhost:5000/acme/thing:2.0@sha256:abc

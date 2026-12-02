@@ -1,0 +1,300 @@
+/* Orchestrator X drafts — everything we inject into x.com.
+   Amber accent #F2A93B with dark text #1A1206; x.com's own UI is never
+   restyled (every rule is scoped to an orc-xd-* class). */
+
+.orc-xd-btn {
+  height: 32px;
+  padding: 0 10px 0 8px;
+  margin-right: 8px;
+  border-radius: 16px;
+  border: 1px solid #5c4618;
+  background: #241a08;
+  color: #f2a93b;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600; font-size: 14px; line-height: 1;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  flex: none;
+}
+.orc-xd-btn:hover { background: #2e2109; }
+.orc-xd-btn:focus-visible { outline: 2px solid #f2a93b; outline-offset: 2px; }
+.orc-xd-btn-offline { opacity: 0.55; }
+.orc-xd-badge {
+  min-width: 20px;
+  height: 20px;
+  border-radius: 10px;
+  background: #f2a93b;
+  color: #1a1206;
+  font-size: 12px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 5px;
+  box-sizing: border-box;
+}
+.orc-xd-badge[hidden] { display: none; }
+
+/* -- Picker ------------------------------------------------------------ */
+
+.orc-xd-picker {
+  position: fixed;
+  z-index: 2147483000;
+  width: 420px;
+  max-height: min(560px, calc(100vh - 120px));
+  background: #16181c;
+  color: #e7e9ea;
+  border-radius: 16px;
+  box-shadow: 0 0 0 1px #3d2f12, 0 18px 50px rgba(0, 0, 0, 0.6);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  font-family: inherit;
+  font-size: 14px;
+  text-align: left;
+}
+.orc-xd-picker-head {
+  padding: 14px 16px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border-bottom: 1px solid #2f3336;
+}
+.orc-xd-picker-title { display: flex; align-items: center; justify-content: space-between; font-size: 15px; font-weight: 700; }
+.orc-xd-mono { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12px; font-weight: 400; color: #8b9196; }
+.orc-xd-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  border-radius: 18px;
+  background: #000;
+  border: 1px solid #2f3336;
+  padding: 0 12px;
+  color: #8b9196;
+}
+.orc-xd-search:focus-within { border-color: #f2a93b; }
+.orc-xd-search-input {
+  flex: 1;
+  border: 0;
+  background: transparent;
+  color: #e7e9ea;
+  font: inherit;
+  font-size: 14px;
+  outline: none;
+}
+.orc-xd-modes { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #8b9196; flex-wrap: wrap; }
+.orc-xd-mode {
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 14px;
+  border: 1px solid #3d2f12;
+  background: transparent;
+  color: #e8d3ae;
+  font-weight: 600; font-size: 13px; line-height: 1;
+  font-family: inherit;
+  cursor: pointer;
+}
+.orc-xd-mode-on { background: #f2a93b; color: #1a1206; }
+.orc-xd-list { overflow-y: auto; flex: 1; }
+.orc-xd-item {
+  width: 100%;
+  text-align: left;
+  border: 0;
+  border-bottom: 1px solid #2f3336;
+  background: transparent;
+  color: #e7e9ea;
+  padding: 12px 16px;
+  display: flex;
+  gap: 12px;
+  cursor: pointer;
+  font-family: inherit;
+}
+.orc-xd-item:hover, .orc-xd-item:focus-visible { background: #241a08; outline: none; }
+.orc-xd-thumb {
+  width: 52px;
+  height: 52px;
+  border-radius: 10px;
+  background: #1f2226;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #8b9196;
+  font: 11px/1.2 ui-monospace, "SF Mono", Menlo, monospace;
+  text-align: center;
+}
+.orc-xd-item-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.orc-xd-item-meta { display: flex; align-items: center; gap: 8px; font-size: 12px; color: #8b9196; }
+.orc-xd-kind { font-size: 12px; font-weight: 600; color: #1a1206; padding: 1px 7px; border-radius: 6px; background: #c9cdd1; }
+.orc-xd-kind-thread { background: #f2a93b; }
+.orc-xd-item-title { font-size: 14px; font-weight: 600; }
+.orc-xd-preview {
+  font-size: 14px;
+  line-height: 19px;
+  color: #c9cdd1;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: pre-line;
+}
+.orc-xd-source { font: 12px/1.3 ui-monospace, "SF Mono", Menlo, monospace; color: #8b9196; }
+.orc-xd-empty { padding: 18px 16px; color: #8b9196; font-size: 13px; }
+.orc-xd-error { color: #f4a3a3; }
+.orc-xd-picker-foot { padding: 10px 16px; font-size: 12px; color: #8b9196; display: flex; justify-content: space-between; border-top: 1px solid #2f3336; }
+
+/* -- Banner + file status ----------------------------------------------- */
+
+.orc-xd-banner {
+  margin: 4px 16px 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #1a1408;
+  border: 1px solid #3d2f12;
+  color: #e8d3ae;
+  font-size: 13px;
+  font-family: inherit;
+}
+.orc-xd-banner-line { display: flex; align-items: center; gap: 10px; }
+.orc-xd-banner-text { flex: 1; }
+.orc-xd-banner-text b { color: #f2a93b; }
+.orc-xd-banner-error { border-color: #6b2a2a; }
+.orc-xd-step { margin-top: 6px; font-size: 12px; color: #c9b48e; }
+.orc-xd-step:empty, .orc-xd-health:empty { display: none; }
+.orc-xd-health { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; font-size: 12px; color: #e8d3ae; }
+.orc-xd-health-block { color: #f4a3a3; }
+.orc-xd-health-ready { color: #8fd19e; }
+.orc-xd-link {
+  border: 0;
+  background: transparent;
+  color: #f2a93b;
+  font-weight: 600; font-size: 13px; line-height: 1;
+  font-family: inherit;
+  cursor: pointer;
+  padding: 4px 6px;
+  text-decoration: none;
+}
+.orc-xd-link:hover { color: #ffc86b; text-decoration: underline; }
+.orc-xd-files { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.orc-xd-file { font: 11px/1.3 ui-monospace, "SF Mono", Menlo, monospace; color: #e7e9ea; }
+.orc-xd-file-failed { color: #f4a3a3; }
+.orc-xd-bar { height: 3px; margin-top: 3px; background: #333639; border-radius: 2px; }
+.orc-xd-bar[hidden] { display: none; }
+.orc-xd-bar-fill { height: 3px; background: #f2a93b; border-radius: 2px; transition: width 0.2s; }
+
+/* -- Reply strip --------------------------------------------------------- */
+
+.orc-xd-strip {
+  margin: 10px 16px 6px 68px;
+  border-radius: 14px;
+  background: #16181c;
+  box-shadow: 0 0 0 1px #3d2f12;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  color: #e7e9ea;
+  font-family: inherit;
+  font-size: 14px;
+}
+.orc-xd-strip-head { display: flex; align-items: center; gap: 10px; }
+.orc-xd-strip-title { font-size: 13px; font-weight: 600; color: #f2a93b; }
+.orc-xd-dots { display: flex; gap: 4px; margin-left: auto; }
+.orc-xd-dot { width: 22px; height: 6px; border-radius: 3px; background: #333639; }
+.orc-xd-dot-posted { background: #f2a93b; }
+.orc-xd-dot-next { background: #8a6420; }
+.orc-xd-muted { color: #8b9196; }
+.orc-xd-small { font-size: 12px; margin-top: 6px; }
+.orc-xd-chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+.orc-xd-chip {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 14px;
+  border: 1px solid #3d2f12;
+  background: transparent;
+  color: #e8d3ae;
+  font-weight: 600; font-size: 12px; line-height: 1;
+  font-family: inherit;
+  cursor: pointer;
+}
+.orc-xd-chip-on { background: #f2a93b; color: #1a1206; }
+.orc-xd-strip-next { display: flex; gap: 12px; align-items: flex-start; }
+.orc-xd-strip-text { flex: 1; font-size: 14px; line-height: 20px; color: #c9cdd1; white-space: pre-line; }
+.orc-xd-strip-note { font-size: 13px; color: #e8d3ae; }
+.orc-xd-strip-files:empty { display: none; }
+.orc-xd-primary {
+  flex: none;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 17px;
+  border: 0;
+  background: #f2a93b;
+  color: #1a1206;
+  font-weight: 700; font-size: 14px; line-height: 1;
+  font-family: inherit;
+  cursor: pointer;
+}
+.orc-xd-primary:hover { background: #ffc86b; }
+
+/* -- Toast --------------------------------------------------------------- */
+
+.orc-xd-toast {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 2147483647;
+  max-width: 420px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: #1a1408;
+  border: 1px solid #5c4618;
+  color: #e8d3ae;
+  font: 13px/1.4 -apple-system, BlinkMacSystemFont, sans-serif;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
+}
+.orc-xd-toast svg { color: #f2a93b; flex: none; }
+.orc-xd-toast-error { border-color: #7a2e2e; color: #f4c4c4; }
+.orc-xd-toast-action {
+  margin-left: 4px;
+  padding: 6px 12px;
+  border-radius: 14px;
+  background: #f2a93b;
+  color: #1a1206;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+/* -- Article composer (x-articles-compose.js) ------------------------------ */
+
+/* Fixed instead of in x.com's toolbar, so it survives toolbar markup
+   changes; above the toast's corner. */
+.orc-xa-float {
+  position: fixed;
+  right: 24px;
+  bottom: 76px;
+  z-index: 2147483000;
+  margin: 0;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5);
+}
+.orc-xa-picker { right: 24px; bottom: 120px; }
+.orc-xa-panel {
+  position: fixed;
+  right: 24px;
+  bottom: 120px;
+  z-index: 2147483001;
+  width: 420px;
+  max-height: 50vh;
+  overflow-y: auto;
+  margin: 0;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.6);
+}
+.orc-xa-steps { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+.orc-xa-confirm { margin-top: 8px; flex-wrap: wrap; }

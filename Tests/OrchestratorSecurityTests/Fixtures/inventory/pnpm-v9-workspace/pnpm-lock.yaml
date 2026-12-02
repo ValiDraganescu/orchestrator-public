@@ -1,0 +1,77 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    devDependencies:
+      typescript:
+        specifier: ^5.6.0
+        version: 5.6.3
+
+  apps/web:
+    dependencies:
+      next:
+        specifier: 15.0.0
+        version: 15.0.0(react-dom@19.0.0(react@19.0.0))(react@19.0.0)
+      '@repo/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
+    devDependencies:
+      vitest:
+        specifier: ^2.1.0
+        version: 2.1.0
+
+packages:
+
+  '@swc/helpers@0.5.13':
+    resolution: {integrity: sha512-aaa}
+
+  next@15.0.0:
+    resolution: {integrity: sha512-bbb}
+    engines: {node: '>=18.18.0'}
+    peerDependencies:
+      react: ^19.0.0
+
+  react@19.0.0:
+    resolution: {integrity: sha512-ccc}
+
+  react-dom@19.0.0:
+    resolution: {integrity: sha512-ddd}
+
+  typescript@5.6.3:
+    resolution: {integrity: sha512-eee}
+    hasBin: true
+
+  undici@6.19.8:
+    resolution: {integrity: sha512-fff}
+
+  vitest@2.1.0:
+    resolution: {integrity: sha512-ggg}
+
+snapshots:
+
+  '@swc/helpers@0.5.13':
+    dependencies:
+      undici: 6.19.8
+
+  next@15.0.0(react-dom@19.0.0(react@19.0.0))(react@19.0.0):
+    dependencies:
+      '@swc/helpers': 0.5.13
+      react: 19.0.0
+      react-dom: 19.0.0(react@19.0.0)
+
+  react@19.0.0: {}
+
+  react-dom@19.0.0(react@19.0.0):
+    dependencies:
+      react: 19.0.0
+
+  typescript@5.6.3: {}
+
+  undici@6.19.8: {}
+
+  vitest@2.1.0: {}

@@ -1,0 +1,394 @@
+/* Orchestrator Extension — Password Picker Styles */
+
+@keyframes orc-spin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes orc-slide-in {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.orc-spinner {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border: 2px solid rgba(255,255,255,0.3);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: orc-spin 0.8s linear infinite;
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+
+/* === In-field button overlay (key + generate icons) === */
+
+/* Absolutely-positioned group anchored to the inside right edge of the
+   input by passwords.js — overlays the field instead of reflowing the
+   page as a sibling element would. */
+.orc-field-buttons {
+  position: absolute;
+  z-index: 2147483645;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+}
+
+.orc-field-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  background: rgb(120, 86, 255);
+  color: #fff;
+  border: none;
+  border-radius: 5px;
+  font-size: 12px;
+  cursor: pointer;
+  transition: opacity 0.15s, transform 0.15s;
+  padding: 0;
+  line-height: 1;
+}
+
+.orc-field-btn:hover {
+  opacity: 0.85;
+  transform: scale(1.05);
+}
+
+.orc-field-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.orc-field-btn .orc-spinner {
+  width: 12px;
+  height: 12px;
+  border-width: 2px;
+}
+
+/* === Modal backdrop === */
+
+.orc-picker-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483646;
+  background: rgba(0, 0, 0, 0.6);
+}
+
+/* === Modal panel === */
+
+.orc-picker-panel {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 2147483647;
+  background: #1a1a2e;
+  color: #e0e0e0;
+  border-radius: 16px;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+  max-width: 420px;
+  width: 90vw;
+  max-height: 70vh;
+  overflow-y: auto;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+/* === Modal header === */
+
+.orc-picker-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 20px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  position: sticky;
+  top: 0;
+  background: #1a1a2e;
+  border-radius: 16px 16px 0 0;
+}
+
+.orc-picker-header h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: #fff;
+}
+
+.orc-picker-close {
+  background: none;
+  border: none;
+  color: #888;
+  font-size: 20px;
+  cursor: pointer;
+  padding: 4px 8px;
+  line-height: 1;
+  border-radius: 4px;
+}
+
+.orc-picker-close:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+/* === Search input === */
+
+.orc-picker-search {
+  padding: 12px 16px 0;
+}
+
+.orc-picker-search-input {
+  width: 100%;
+  padding: 10px 14px;
+  font-size: 14px;
+  font-family: inherit;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  color: #fff;
+  outline: none;
+  box-sizing: border-box;
+}
+
+.orc-picker-search-input::placeholder {
+  color: #666;
+}
+
+.orc-picker-search-input:focus {
+  border-color: rgba(120, 86, 255, 0.6);
+  background: rgba(255, 255, 255, 0.1);
+}
+
+/* === Cards === */
+
+.orc-picker-cards {
+  padding-bottom: 4px;
+}
+
+.orc-picker-card {
+  margin: 12px 16px;
+  padding: 14px 16px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.orc-picker-card:hover {
+  border-color: rgba(120, 86, 255, 0.5);
+  background: rgba(120, 86, 255, 0.1);
+}
+
+.orc-picker-card:last-child {
+  margin-bottom: 16px;
+}
+
+/* Password entry card elements */
+
+.orc-picker-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: #fff;
+  margin-bottom: 4px;
+}
+
+.orc-picker-username {
+  font-size: 13px;
+  color: #aaa;
+  margin-bottom: 2px;
+}
+
+.orc-picker-url {
+  font-size: 11px;
+  color: #666;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* === 2FA badge === */
+
+.orc-totp-badge {
+  display: inline-block;
+  margin-top: 8px;
+  padding: 3px 8px;
+  background: rgba(120, 86, 255, 0.2);
+  border: 1px solid rgba(120, 86, 255, 0.4);
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #7856ff;
+  letter-spacing: 0.5px;
+}
+
+/* === Empty state === */
+
+.orc-picker-empty {
+  padding: 32px 20px;
+  text-align: center;
+  color: #888;
+  font-size: 14px;
+}
+
+/* === Notification overlay === */
+
+.orc-notification {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  z-index: 2147483647;
+  padding: 12px 20px;
+  border-radius: 8px;
+  font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+  font-size: 14px;
+  color: #fff;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+  opacity: 0;
+  transition: opacity 0.2s ease;
+  max-width: 400px;
+  word-break: break-word;
+  display: flex;
+  align-items: center;
+}
+
+.orc-notification.success {
+  background: rgb(120, 86, 255);
+}
+
+.orc-notification.error {
+  background: #d32f2f;
+}
+
+.orc-notification.visible {
+  opacity: 1;
+}
+
+/* === Save password prompt === */
+
+.orc-save-prompt {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  z-index: 2147483647;
+  background: #1a1a2e;
+  border: 1px solid rgba(120, 86, 255, 0.4);
+  border-radius: 12px;
+  padding: 16px;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  max-width: 360px;
+  animation: orc-slide-in 0.2s ease-out;
+}
+
+.orc-save-icon {
+  font-size: 24px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.orc-save-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.orc-save-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: #fff;
+  margin-bottom: 4px;
+}
+
+.orc-save-details {
+  font-size: 13px;
+  color: #aaa;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.orc-save-email-input {
+  width: 100%;
+  box-sizing: border-box;
+  margin: 6px 0;
+  padding: 7px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(120, 86, 255, 0.4);
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+  font-size: 13px;
+  font-family: inherit;
+  outline: none;
+}
+
+.orc-save-email-input::placeholder {
+  color: #777;
+}
+
+.orc-save-email-input:focus {
+  border-color: rgb(120, 86, 255);
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.orc-save-buttons {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.orc-save-btn {
+  padding: 8px 16px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  font-family: inherit;
+  cursor: pointer;
+  border: none;
+  transition: opacity 0.15s, background 0.15s;
+  min-width: 90px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.orc-save-btn.primary {
+  background: rgb(120, 86, 255);
+  color: #fff;
+}
+
+.orc-save-btn.primary:hover {
+  opacity: 0.9;
+}
+
+.orc-save-btn.primary:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.orc-save-btn.secondary {
+  background: rgba(255, 255, 255, 0.1);
+  color: #aaa;
+}
+
+.orc-save-btn.secondary:hover {
+  background: rgba(255, 255, 255, 0.15);
+  color: #fff;
+}
+
+.orc-save-btn .orc-spinner {
+  width: 14px;
+  height: 14px;
+}

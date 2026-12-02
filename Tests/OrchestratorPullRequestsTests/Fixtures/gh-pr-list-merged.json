@@ -1,0 +1,277 @@
+[
+ {
+  "additions": 13769,
+  "author": {
+   "id": "MDQ6VXNlcjE=",
+   "is_bot": false,
+   "login": "octocat",
+   "name": "Mona Octocat"
+  },
+  "baseRefName": "main",
+  "changedFiles": 24,
+  "createdAt": "2026-10-15T15:55:43Z",
+  "deletions": 192,
+  "headRefName": "feature/taskjww-apply-voucher-spec-reserve-code-action",
+  "headRefOid": "86f605f8f3dd972158419db43183554f817e1024",
+  "isDraft": false,
+  "mergedAt": "2026-10-16T08:54:25Z",
+  "number": 196,
+  "reviewRequests": [],
+  "state": "MERGED",
+  "statusCheckRollup": [
+   {
+    "__typename": "CheckRun",
+    "completedAt": "2026-10-15T15:55:57Z",
+    "conclusion": "SUCCESS",
+    "detailsUrl": "https://github.com/acme-corp/bookings-api/actions/runs/38764627690/job/116524495618",
+    "name": "Head commit already tested",
+    "startedAt": "2026-10-15T15:55:52Z",
+    "status": "COMPLETED",
+    "workflowName": "CI"
+   },
+   {
+    "__typename": "CheckRun",
+    "completedAt": "2026-10-15T15:57:06Z",
+    "conclusion": "SUCCESS",
+    "detailsUrl": "https://github.com/acme-corp/bookings-api/actions/runs/38764627690/job/116524558528",
+    "name": "Test",
+    "startedAt": "2026-10-15T15:55:59Z",
+    "status": "COMPLETED",
+    "workflowName": "CI"
+   },
+   {
+    "__typename": "CheckRun",
+    "completedAt": "2026-10-15T15:57:54Z",
+    "conclusion": "SUCCESS",
+    "detailsUrl": "https://github.com/acme-corp/bookings-api/actions/runs/38764627690/job/116524558648",
+    "name": "Lint and typecheck",
+    "startedAt": "2026-10-15T15:55:59Z",
+    "status": "COMPLETED",
+    "workflowName": "CI"
+   },
+   {
+    "__typename": "CheckRun",
+    "completedAt": "2026-10-15T15:57:15Z",
+    "conclusion": "SUCCESS",
+    "detailsUrl": "https://github.com/acme-corp/bookings-api/actions/runs/38764627690/job/116524558674",
+    "name": "Feature specs compile and typecheck",
+    "startedAt": "2026-10-15T15:56:00Z",
+    "status": "COMPLETED",
+    "workflowName": "CI"
+   }
+  ],
+  "title": "feat(vouchers): apply the voucher spec to the reserve code action",
+  "updatedAt": "2026-10-16T08:54:25Z",
+  "url": "https://github.com/acme-corp/bookings-api/pull/196"
+ },
+ {
+  "additions": 108558,
+  "author": {
+   "id": "MDQ6VXNlcjg4NTMyNzg=",
+   "is_bot": false,
+   "login": "ValiDraganescu",
+   "name": "Repo Owner"
+  },
+  "baseRefName": "master",
+  "changedFiles": 713,
+  "createdAt": "2026-10-15T14:32:54Z",
+  "deletions": 6575,
+  "headRefName": "release/8.49.0",
+  "headRefOid": "2a68e35056476cbd4fbb1f09314bdea420369c1a",
+  "isDraft": false,
+  "mergedAt": "2026-10-15T14:33:22Z",
+  "number": 195,
+  "reviewRequests": [],
+  "state": "MERGED",
+  "statusCheckRollup": [
+   {
+    "__typename": "CheckRun",
+    "completedAt": "2026-10-15T14:22:06Z",
+    "conclusion": "SUCCESS",
+    "detailsUrl": "https://github.com/acme-corp/bookings-api/actions/runs/38750733939/job/116476142553",
+    "name": "Head commit already tested",
+    "startedAt": "2026-10-15T14:22:02Z",
+    "status": "COMPLETED",
+    "workflowName": "CI"
+   },
+   {
+    "__typename": "CheckRun",
+    "completedAt": "2026-10-15T14:33:05Z",
+    "conclusion": "SUCCESS",
+    "detailsUrl": "https://github.com/acme-corp/bookings-api/actions/runs/38752387972/job/116481847101",
+    "name": "Head commit already tested",
+    "startedAt": "2026-10-15T14:33:01Z",
+    "status": "COMPLETED",
+    "workflowName": "CI"
+   },
+   {
+    "__typename": "CheckRun",
+    "completedAt": "2026-10-15T14:33:06Z",
+    "conclusion": "SKIPPED",
+    "detailsUrl": "https://github.com/acme-corp/bookings-api/actions/runs/38752387972/job/116481907493",
+    "name": "Test",
+    "startedAt": "2026-10-15T14:33:06Z",
+    "status": "COMPLETED",
+    "workflowName": "CI"
+   },
+   {
+    "__typename": "CheckRun",
+    "completedAt": "2026-10-15T14:23:09Z",
+    "conclusion": "SUCCESS",
+    "detailsUrl": "https://github.com/acme-corp/bookings-api/actions/runs/38750733939/job/116476202816",
+    "name": "Test",
+    "startedAt": "2026-10-15T14:22:09Z",
+    "status": "COMPLETED",
+    "workflowName": "CI"
+   },
+   {
+    "__typename": "CheckRun",
+    "completedAt": "2026-10-15T14:33:06Z",
+    "conclusion": "SKIPPED",
+    "detailsUrl": "https://github.com/acme-corp/bookings-api/actions/runs/38752387972/job/116481906532",
+    "name": "Lint and typecheck",
+    "startedAt": "2026-10-15T14:33:06Z",
+    "status": "COMPLETED",
+    "workflowName": "CI"
+   },
+   {
+    "__typename": "CheckRun",
+    "completedAt": "2026-10-15T14:23:21Z",
+    "conclusion": "SUCCESS",
+    "detailsUrl": "https://github.com/acme-corp/bookings-api/actions/runs/38750733939/job/116476202551",
+    "name": "Lint and typecheck",
+    "startedAt": "2026-10-15T14:22:08Z",
+    "status": "COMPLETED",
+    "workflowName": "CI"
+   },
+   {
+    "__typename": "CheckRun",
+    "completedAt": "2026-10-15T14:33:06Z",
+    "conclusion": "SKIPPED",
+    "detailsUrl": "https://github.com/acme-corp/bookings-api/actions/runs/38752387972/job/116481905760",
+    "name": "Feature specs compile and typecheck",
+    "startedAt": "2026-10-15T14:33:06Z",
+    "status": "COMPLETED",
+    "workflowName": "CI"
+   },
+   {
+    "__typename": "CheckRun",
+    "completedAt": "2026-10-15T14:23:11Z",
+    "conclusion": "SUCCESS",
+    "detailsUrl": "https://github.com/acme-corp/bookings-api/actions/runs/38750733939/job/116476202692",
+    "name": "Feature specs compile and typecheck",
+    "startedAt": "2026-10-15T14:22:09Z",
+    "status": "COMPLETED",
+    "workflowName": "CI"
+   }
+  ],
+  "title": "release 8.49.0",
+  "updatedAt": "2026-10-15T14:41:16Z",
+  "url": "https://github.com/acme-corp/bookings-api/pull/195"
+ },
+ {
+  "additions": 41429,
+  "author": {
+   "id": "MDQ6VXNlcjg4NTMyNzg=",
+   "is_bot": false,
+   "login": "ValiDraganescu",
+   "name": "Repo Owner"
+  },
+  "baseRefName": "staging",
+  "changedFiles": 46,
+  "createdAt": "2026-10-15T14:21:55Z",
+  "deletions": 400,
+  "headRefName": "release/8.49.0",
+  "headRefOid": "2a68e35056476cbd4fbb1f09314bdea420369c1a",
+  "isDraft": false,
+  "mergedAt": "2026-10-15T14:23:44Z",
+  "number": 194,
+  "reviewRequests": [],
+  "state": "MERGED",
+  "statusCheckRollup": [
+   {
+    "__typename": "CheckRun",
+    "completedAt": "2026-10-15T14:22:06Z",
+    "conclusion": "SUCCESS",
+    "detailsUrl": "https://github.com/acme-corp/bookings-api/actions/runs/38750733939/job/116476142553",
+    "name": "Head commit already tested",
+    "startedAt": "2026-10-15T14:22:02Z",
+    "status": "COMPLETED",
+    "workflowName": "CI"
+   },
+   {
+    "__typename": "CheckRun",
+    "completedAt": "2026-10-15T14:33:05Z",
+    "conclusion": "SUCCESS",
+    "detailsUrl": "https://github.com/acme-corp/bookings-api/actions/runs/38752387972/job/116481847101",
+    "name": "Head commit already tested",
+    "startedAt": "2026-10-15T14:33:01Z",
+    "status": "COMPLETED",
+    "workflowName": "CI"
+   },
+   {
+    "__typename": "CheckRun",
+    "completedAt": "2026-10-15T14:33:06Z",
+    "conclusion": "SKIPPED",
+    "detailsUrl": "https://github.com/acme-corp/bookings-api/actions/runs/38752387972/job/116481907493",
+    "name": "Test",
+    "startedAt": "2026-10-15T14:33:06Z",
+    "status": "COMPLETED",
+    "workflowName": "CI"
+   },
+   {
+    "__typename": "CheckRun",
+    "completedAt": "2026-10-15T14:23:09Z",
+    "conclusion": "SUCCESS",
+    "detailsUrl": "https://github.com/acme-corp/bookings-api/actions/runs/38750733939/job/116476202816",
+    "name": "Test",
+    "startedAt": "2026-10-15T14:22:09Z",
+    "status": "COMPLETED",
+    "workflowName": "CI"
+   },
+   {
+    "__typename": "CheckRun",
+    "completedAt": "2026-10-15T14:33:06Z",
+    "conclusion": "SKIPPED",
+    "detailsUrl": "https://github.com/acme-corp/bookings-api/actions/runs/38752387972/job/116481906532",
+    "name": "Lint and typecheck",
+    "startedAt": "2026-10-15T14:33:06Z",
+    "status": "COMPLETED",
+    "workflowName": "CI"
+   },
+   {
+    "__typename": "CheckRun",
+    "completedAt": "2026-10-15T14:23:21Z",
+    "conclusion": "SUCCESS",
+    "detailsUrl": "https://github.com/acme-corp/bookings-api/actions/runs/38750733939/job/116476202551",
+    "name": "Lint and typecheck",
+    "startedAt": "2026-10-15T14:22:08Z",
+    "status": "COMPLETED",
+    "workflowName": "CI"
+   },
+   {
+    "__typename": "CheckRun",
+    "completedAt": "2026-10-15T14:33:06Z",
+    "conclusion": "SKIPPED",
+    "detailsUrl": "https://github.com/acme-corp/bookings-api/actions/runs/38752387972/job/116481905760",
+    "name": "Feature specs compile and typecheck",
+    "startedAt": "2026-10-15T14:33:06Z",
+    "status": "COMPLETED",
+    "workflowName": "CI"
+   },
+   {
+    "__typename": "CheckRun",
+    "completedAt": "2026-10-15T14:23:11Z",
+    "conclusion": "SUCCESS",
+    "detailsUrl": "https://github.com/acme-corp/bookings-api/actions/runs/38750733939/job/116476202692",
+    "name": "Feature specs compile and typecheck",
+    "startedAt": "2026-10-15T14:22:09Z",
+    "status": "COMPLETED",
+    "workflowName": "CI"
+   }
+  ],
+  "title": "release 8.49.0",
+  "updatedAt": "2026-10-15T14:41:15Z",
+  "url": "https://github.com/acme-corp/bookings-api/pull/194"
+ }
+]

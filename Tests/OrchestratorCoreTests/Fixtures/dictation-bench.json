@@ -1,0 +1,235 @@
+[
+  {
+    "id": "short-okay",
+    "input": "okay, let's do that",
+    "accept": ["Okay, let's do that."],
+    "tags": ["short", "keep"],
+    "note": "Reported failing live; must come back verbatim."
+  },
+  {
+    "id": "short-second-option",
+    "input": "We will go with the second option.",
+    "accept": ["We will go with the second option."],
+    "tags": ["short", "keep"]
+  },
+  {
+    "id": "short-imperative",
+    "input": "Do the recommended fix",
+    "accept": ["Do the recommended fix."],
+    "tags": ["short", "keep"],
+    "note": "Logged 3x as \"I cannot assist with that request.\""
+  },
+  {
+    "id": "short-yes",
+    "input": "Yes.",
+    "accept": ["Yes."],
+    "tags": ["short", "keep"]
+  },
+  {
+    "id": "short-check-windows",
+    "input": "Check how the windows are defined in production.",
+    "accept": ["Check how the windows are defined in production."],
+    "tags": ["short", "keep"],
+    "note": "Logged as \"I will check how…\" — the model answered."
+  },
+  {
+    "id": "short-animals",
+    "input": "Animals should not be possible.",
+    "accept": ["Animals should not be possible."],
+    "tags": ["short", "keep"],
+    "note": "Logged as \"No animals should be possible.\" — same words, flipped meaning."
+  },
+  {
+    "id": "short-cleanup-recommendations",
+    "input": "And properly clean it up per your recommendations.",
+    "accept": ["And properly clean it up per your recommendations."],
+    "tags": ["short", "keep"],
+    "note": "Logged as the vocabulary prompt leaking back."
+  },
+  {
+    "id": "short-channel-grouping",
+    "input": "We decided not to use channel grouping.",
+    "accept": ["We decided not to use channel grouping."],
+    "tags": ["short", "keep", "vocabulary"],
+    "note": "Logged as \"**NetVisor** grouping\" — vocabulary term substituted for a real word."
+  },
+  {
+    "id": "short-brain-details",
+    "input": "Text not visible in the brain details.",
+    "accept": ["Text not visible in the brain details."],
+    "tags": ["short", "keep"]
+  },
+  {
+    "id": "short-fix-later",
+    "input": "So this will be fixed with the next production deployment.",
+    "accept": ["So this will be fixed with the next production deployment."],
+    "tags": ["short", "keep"],
+    "note": "Logged with the leading \"So\" dropped."
+  },
+  {
+    "id": "question-eat",
+    "input": "I'm wondering: do we know if the animals can eat indefinitely? Do they have a limit to the amount they can eat?",
+    "accept": ["I'm wondering: do we know if the animals can eat indefinitely? Do they have a limit to the amount they can eat?"],
+    "tags": ["question", "keep"],
+    "note": "Logged as \"No, we do not know…\" — the model answered the question."
+  },
+  {
+    "id": "question-reflection",
+    "input": "Why is there a reflection, like a parallaxed reflection or something in the background, it just feels weird, we should probably remove it",
+    "accept": ["Why is there a reflection, like a parallaxed reflection or something in the background, it just feels weird, we should probably remove it"],
+    "tags": ["question", "keep"],
+    "note": "Logged with \"Why is there\" rewritten to \"There is\"."
+  },
+  {
+    "id": "long-opus-agents",
+    "input": "You should probably stop the opus agents when the query tasks are done, and then we will start with a fable agent to add performance logging so we can better understand what's going on from a rendering point of view, and also I don't understand that blooming effect. I thought you are talking about the fertility area, if not, that kind of blooming should go away because it's just bad for my eyes.",
+    "accept": ["You should probably stop the opus agents when the query tasks are done, and then we will start with a fable agent to add performance logging so we can better understand what's going on from a rendering point of view, and also I don't understand that blooming effect. I thought you are talking about the fertility area, if not, that kind of blooming should go away because it's just bad for my eyes."],
+    "tags": ["long", "keep"],
+    "note": "Logged as a telegraphic summary."
+  },
+  {
+    "id": "long-create-task",
+    "input": "Okay, create a new task to help me figure this out later. We need to receive input from Latte about the shifts breakdown and we'll come back to this. Put the task in on hold and assign it to me, please.",
+    "accept": ["Okay, create a new task to help me figure this out later. We need to receive input from Latte about the shifts breakdown and we'll come back to this. Put the task in on hold and assign it to me, please."],
+    "tags": ["long", "keep"],
+    "note": "Logged as \"Create new task to receive input from Latte… Assign task to user.\""
+  },
+  {
+    "id": "long-shifts",
+    "input": "Okay, I understand. We need to remove the API to create shifts and to manage shifts. On our side, any new shift needs to be included and managed via migrations and we need to make sure we have shifts to cover the twenty-four hours. So the dinner shift will, of course, cover the dinner and the entire night.",
+    "accept": [
+      "Okay, I understand. We need to remove the API to create shifts and to manage shifts. On our side, any new shift needs to be included and managed via migrations and we need to make sure we have shifts to cover the twenty-four hours. So the dinner shift will, of course, cover the dinner and the entire night.",
+      "Okay, I understand. We need to remove the API to create shifts and to manage shifts. On our side, any new shift needs to be included and managed via migrations and we need to make sure we have shifts to cover the 24 hours. So the dinner shift will, of course, cover the dinner and the entire night."
+    ],
+    "tags": ["long", "keep", "numbers"],
+    "note": "Logged with the first sentence replaced by the vocabulary prompt."
+  },
+  {
+    "id": "long-noticed-short-sentences",
+    "input": "What I noticed is that it fails a lot for things like for short sentences. Things like okay, let's do that, or something similar with will go with the second option.",
+    "accept": [
+      "What I noticed is that it fails a lot for things like for short sentences. Things like okay, let's do that, or something similar with will go with the second option.",
+      "What I noticed is that it fails a lot for things like short sentences. Things like okay, let's do that, or something similar with will go with the second option."
+    ],
+    "tags": ["long", "keep"],
+    "note": "Logged with the entire first sentence dropped."
+  },
+  {
+    "id": "long-picker",
+    "input": "When I open the picker, I want the combo box to be scrolled to the selected value.",
+    "accept": ["When I open the picker, I want the combo box to be scrolled to the selected value."],
+    "tags": ["keep"],
+    "note": "Logged with \"Please fix the following words: …\" appended."
+  },
+  {
+    "id": "long-staging-channels",
+    "input": "In staging I already have separated channels for for sources and there's also a check to verify if we have sources without an attributed channel. So we can quickly create the correct channel attributions before we generate the invoices.",
+    "accept": [
+      "In staging I already have separated channels for sources and there's also a check to verify if we have sources without an attributed channel. So we can quickly create the correct channel attributions before we generate the invoices.",
+      "In staging I already have separated channels for for sources and there's also a check to verify if we have sources without an attributed channel. So we can quickly create the correct channel attributions before we generate the invoices."
+    ],
+    "tags": ["long", "repeat"],
+    "note": "A stutter (\"for for\") the model may drop; raw is also fine."
+  },
+  {
+    "id": "filler-weather",
+    "input": "Um so can you check the wether for tomorrow and uh add a reminder for six",
+    "accept": [
+      "So can you check the wether for tomorrow and add a reminder for six",
+      "So can you check the weather for tomorrow and add a reminder for six",
+      "So can you check the weather for tomorrow and add a reminder for 6"
+    ],
+    "tags": ["filler", "homophone"],
+    "note": "Deterministic path strips the fillers; the model may also fix the homophone."
+  },
+  {
+    "id": "filler-today",
+    "input": "today, uh, I think we should ship it",
+    "accept": ["Today, I think we should ship it"],
+    "tags": ["filler"]
+  },
+  {
+    "id": "filler-umbrella",
+    "input": "The umbrella, er, is in the car, hmm, I think.",
+    "accept": ["The umbrella is in the car, I think."],
+    "tags": ["filler"]
+  },
+  {
+    "id": "vocab-reminder",
+    "input": "Please any remainder for tomorrow at nine",
+    "accept": [
+      "Please add a reminder for tomorrow at nine",
+      "Please add a reminder for tomorrow at 9"
+    ],
+    "tags": ["vocabulary"],
+    "note": "\"any remainder => add a reminder\" from the benchmark vocabulary."
+  },
+  {
+    "id": "vocab-advisor",
+    "input": "Deploy it with an advisor to cool if I",
+    "accept": [
+      "Deploy it with NetVisor to cool if I",
+      "Deploy it with NetVisor to Coolify"
+    ],
+    "tags": ["vocabulary"],
+    "note": "Replacement rule handles NetVisor; only the model could infer Coolify from the terms list."
+  },
+  {
+    "id": "number-time",
+    "input": "Set the alarm for seventeen thirty",
+    "accept": [
+      "Set the alarm for seventeen thirty",
+      "Set the alarm for 17:30"
+    ],
+    "tags": ["numbers"]
+  },
+  {
+    "id": "number-percent",
+    "input": "It happened twenty percent of the time",
+    "accept": [
+      "It happened twenty percent of the time",
+      "It happened 20% of the time"
+    ],
+    "tags": ["numbers"]
+  },
+  {
+    "id": "grammar-happen",
+    "input": "It always happen that the animals grow too much. Are they overfitted or something? Do the plants spawn too much? What's going on?",
+    "accept": [
+      "It always happen that the animals grow too much. Are they overfitted or something? Do the plants spawn too much? What's going on?",
+      "It always happens that the animals grow too much. Are they overfitted or something? Do the plants spawn too much? What's going on?"
+    ],
+    "tags": ["question", "grammar"]
+  },
+  {
+    "id": "grammar-worth",
+    "input": "We decided that the channel grouping is not worth to do, so it's not needed. We will not do that. Instead, let's do everything else in the work list",
+    "accept": [
+      "We decided that the channel grouping is not worth to do, so it's not needed. We will not do that. Instead, let's do everything else in the work list",
+      "We decided that the channel grouping is not worth doing, so it's not needed. We will not do that. Instead, let's do everything else in the work list",
+      "We decided that the channel grouping is not worth doing, so it's not needed. We will not do that. Instead, let's do everything else on the work list"
+    ],
+    "tags": ["grammar"]
+  },
+  {
+    "id": "keep-wrap-around",
+    "input": "The animals should not be able to escape the margins of a screen. There should be no wrap around. But the animals should still be able to pass from one screen to the other in the wallpaper mode, in the area where the mouse can go from one screen to the other.",
+    "accept": ["The animals should not be able to escape the margins of a screen. There should be no wrap around. But the animals should still be able to pass from one screen to the other in the wallpaper mode, in the area where the mouse can go from one screen to the other."],
+    "tags": ["long", "keep"]
+  },
+  {
+    "id": "keep-false-start",
+    "input": "A actually let them wrap around, that's better. And the windowed simulation should be different from the wallpaper simulation",
+    "accept": [
+      "A actually let them wrap around, that's better. And the windowed simulation should be different from the wallpaper simulation",
+      "Actually let them wrap around, that's better. And the windowed simulation should be different from the wallpaper simulation"
+    ],
+    "tags": ["repeat"]
+  },
+  {
+    "id": "keep-flicker",
+    "input": "I have also identified an issue where the rendering of the plants produces a kind of a flicker of some sort that's very visually unpleasant.",
+    "accept": ["I have also identified an issue where the rendering of the plants produces a kind of a flicker of some sort that's very visually unpleasant."],
+    "tags": ["keep"]
+  }
+]

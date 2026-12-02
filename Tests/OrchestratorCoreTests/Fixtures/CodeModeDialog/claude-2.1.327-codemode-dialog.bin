@@ -1,0 +1,29 @@
+7[r8[?25h[?25l[?2004h[?2031h[?1004h
+[38;2;255;193;7m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[39m
+[3G[38;2;255;193;7m[1mCode[8GMode[13G(experimental)[22m[39m
+
+[3GIn[6GCode[11GMode,[17GClaude[24Gworks[30Gby[33Gwriting[41Gand[45Grunning[53GJavaScript[64Gthat[69Gcalls[75Gits[79Gtools,[86Ginstead[94Gof[97Gcalling[105Gthem[110Gone[114Gat[117Ga[119Gtime.
+
+[3GThis[8Gis[11Gan[14Gearly[20Gexperiment.[32GIt[35Gcan[39Gbehave[46Gdifferently[58Gfrom[63Gnormal[70GClaude[77GCode,[83Gand[87Git[90Gmay[94Gchange[101Gor[104Gbe[107Gremoved[115Gin[118Gany[122Grelease.[131GRemote
+[3GControl,[12GClaude[19Gin[22GChrome[29Gand[33Gcomputer[42Guse[46Gare[50Goff[54Gin[57GCode[62GMode.
+
+[3G[1mA[5Gsession[13Gthat[18Gyou[22Gstart[28Gin[31GCode[36GMode[41Gcan[45Gbe[48Gresumed[56Gonly[61Gwith[66GCode[71GMode[76Gon.[80GIf[83Gyou[87Gturn[92GCode[97GMode[102Goff,[107Gturn[112Git[115Gon[118Gagain[124Gto[127Gresume[134Gthe[22m
+[3G[1msession.[12GWhere[18GCode[23GMode[28Gisn't[34Gavailable,[45Gthe[49Gsession[57Gcan't[63Gbe[66Gresumed:[75Gcloud[81Gsessions[90Gand[94Gthe[98GClaude[105Gapps[110Gcan't[116Gcontinue[125Git,[129Gand[133Golder[22m
+[3G[1mversions[12Gof[15GClaude[22GCode[27Gmay[31Gopen[36Git[39Gbut[43Gnot[47Gwork[52Gproperly[61Gin[64Git.[22m
+
+[3GSessions[12Gstart[18Gin[21Gthe[25Gsame[30Gpermission[41Gmode[46Gas[49Gwithout[57GCode[62GMode,[68Gwhich[74Gcan[78Gbe[81Gauto[86Gmode[91Gwhere[97Git's[102Gavailable.[113GIn[116Gauto[121Gmode,[127Gthe[131Gsafety
+[3Gcheck[9Greads[15Geach[20Gpiece[26Gof[29GJavaScript[40Gonce,[46Gbefore[53Git[56Gruns.[62GIt[65Gdoesn't[73Gcheck[79Geach[84Gtool[89Gcall[94Gthat[99Gthe[103Gcode[108Gthen[113Gmakes,[120Gso[123Git[126Gcan't[132Gsee
+[3Gvalues[10Gthat[15Gthe[19Gcode[24Gworks[30Gout[34Gas[37Git[40Gruns.
+
+[5G[38;2;153;153;153mNo,[9Gstart[15Gwithout[23Git[39m
+[5G[38;2;153;153;153mYes,[10Gturn[15Gon[18GCode[23GMode[39m
+
+[3G[38;2;153;153;153mTell[8Gus[11Ghow[15Git[18Ggoes[23Gwith[28G/feedback[39m
+
+[3G[38;2;153;153;153m[3mEnter[9Gto[12Gconfirm[20G·[22GEsc[26Gto[29Gstart[35Gwithout[43Git[23m[39m
+[>0q[?u]7501;?[c[2C[6A[38;2;177;185;249m❯[5GNo, start without it[4C[1B[39mYes, turn on Code Mode
+
+
+
+
+[2C[6A

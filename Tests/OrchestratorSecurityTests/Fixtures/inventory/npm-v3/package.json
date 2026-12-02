@@ -1,0 +1,29 @@
+{
+  "name": "investment-game",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Daily stock price prediction game: 20 stocks a day, predict tomorrow's close, track how you do against reality.",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning server/index.ts",
+    "dev": "node --watch --env-file-if-exists=.env --disable-warning=ExperimentalWarning server/index.ts",
+    "score": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning server/cli.ts score",
+    "new-round": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning server/cli.ts new-round",
+    "typecheck": "tsc --noEmit",
+    "autoscore:install": "scripts/autoscore.sh install",
+    "autoscore:uninstall": "scripts/autoscore.sh uninstall",
+    "autoscore:status": "scripts/autoscore.sh status",
+    "game": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning server/cli.ts"
+  },
+  "dependencies": {
+    "chart.js": "^4.5.1",
+    "yahoo-finance2": "^4.0.4"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.5",
+    "typescript": "^7.0.2"
+  }
+}

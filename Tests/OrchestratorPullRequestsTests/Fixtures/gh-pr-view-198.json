@@ -1,0 +1,411 @@
+{
+ "additions": 2048,
+ "author": {
+  "id": "MDQ6VXNlcjE=",
+  "is_bot": false,
+  "login": "octocat",
+  "name": "Mona Octocat"
+ },
+ "baseRefName": "main",
+ "baseRefOid": "e3b4f1c9a7d2065b8c1f4e9a0d3b7c2e5f6a8b91",
+ "body": "Tracker: https://tracker.example.com/t/taskm5r\n\n## Summary\n\nGiftBox vouchers now follow the voucher events instead of booking status changes.\n\n- `voucher.redeem_due`: the reservation is completed, then reported as redeemed.\n- `voucher.release_due`: the reservation is cancelled, then reported as released.\n\n## Test plan\n\n- [x] Unit tests for both events\n- [ ] Replay a recorded event on staging\n",
+ "changedFiles": 48,
+ "commits": [
+  {
+   "authoredDate": "2026-10-15T18:28:23Z",
+   "authors": [
+    {
+     "email": "octocat@example.com",
+     "id": "",
+     "login": "",
+     "name": "Mona Octocat"
+    }
+   ],
+   "committedDate": "2026-10-16T08:54:27Z",
+   "messageBody": "",
+   "messageHeadline": "commit 1 of the change",
+   "oid": "407afd7e2a8ae0da90c2abfd43ca6e60b0c090f7"
+  },
+  {
+   "authoredDate": "2026-10-15T18:43:38Z",
+   "authors": [
+    {
+     "email": "octocat@example.com",
+     "id": "",
+     "login": "",
+     "name": "Mona Octocat"
+    }
+   ],
+   "committedDate": "2026-10-16T08:54:27Z",
+   "messageBody": "",
+   "messageHeadline": "commit 2 of the change",
+   "oid": "d877870baab83beceaee928519f1b3535fb5d468"
+  },
+  {
+   "authoredDate": "2026-10-16T05:37:57Z",
+   "authors": [
+    {
+     "email": "octocat@example.com",
+     "id": "",
+     "login": "",
+     "name": "Mona Octocat"
+    }
+   ],
+   "committedDate": "2026-10-16T08:54:27Z",
+   "messageBody": "",
+   "messageHeadline": "commit 3 of the change",
+   "oid": "cc50696660cf4d1e520f67c8fc8552193e6a3a9b"
+  }
+ ],
+ "createdAt": "2026-10-15T18:52:56Z",
+ "deletions": 795,
+ "files": [
+  {
+   "additions": 1,
+   "changeType": "MODIFIED",
+   "deletions": 1,
+   "path": "feature-development/CONTEXT.md"
+  },
+  {
+   "additions": 2,
+   "changeType": "MODIFIED",
+   "deletions": 2,
+   "path": "feature-development/architecture/channel-integrations.md"
+  },
+  {
+   "additions": 2,
+   "changeType": "MODIFIED",
+   "deletions": 2,
+   "path": "src/client/pages/admin-resources/google-webhook-update-content.ts"
+  },
+  {
+   "additions": 3,
+   "changeType": "MODIFIED",
+   "deletions": 1,
+   "path": "src/runtime/node.ts"
+  },
+  {
+   "additions": 10,
+   "changeType": "MODIFIED",
+   "deletions": 0,
+   "path": "src/server/db/repositories/vouchers.ts"
+  },
+  {
+   "additions": 9,
+   "changeType": "MODIFIED",
+   "deletions": 7,
+   "path": "src/server/openapi/routes/admin/restaurants/apply-voucher-code.test.ts"
+  },
+  {
+   "additions": 4,
+   "changeType": "MODIFIED",
+   "deletions": 3,
+   "path": "src/server/openapi/routes/bookings/MODULE.md"
+  },
+  {
+   "additions": 1,
+   "changeType": "MODIFIED",
+   "deletions": 1,
+   "path": "src/server/openapi/routes/bookings/handlers/booking-notification.ts"
+  },
+  {
+   "additions": 6,
+   "changeType": "MODIFIED",
+   "deletions": 0,
+   "path": "src/server/platform-services.ts"
+  },
+  {
+   "additions": 26,
+   "changeType": "MODIFIED",
+   "deletions": 9,
+   "path": "src/server/services/channel-integrations/MODULE.md"
+  },
+  {
+   "additions": 55,
+   "changeType": "MODIFIED",
+   "deletions": 1,
+   "path": "src/server/services/channel-integrations/enqueue.test.ts"
+  },
+  {
+   "additions": 45,
+   "changeType": "MODIFIED",
+   "deletions": 2,
+   "path": "src/server/services/channel-integrations/enqueue.ts"
+  },
+  {
+   "additions": 42,
+   "changeType": "MODIFIED",
+   "deletions": 27,
+   "path": "src/server/services/channel-integrations/giftbox/MODULE.md"
+  },
+  {
+   "additions": 0,
+   "changeType": "DELETED",
+   "deletions": 266,
+   "path": "src/server/services/channel-integrations/giftbox/giftbox-booking-change.worker.test.ts"
+  },
+  {
+   "additions": 318,
+   "changeType": "MODIFIED",
+   "deletions": 315,
+   "path": "src/server/services/channel-integrations/giftbox/giftbox-channel-integration.test.ts"
+  },
+  {
+   "additions": 224,
+   "changeType": "MODIFIED",
+   "deletions": 80,
+   "path": "src/server/services/channel-integrations/giftbox/giftbox-channel-integration.ts"
+  },
+  {
+   "additions": 377,
+   "changeType": "ADDED",
+   "deletions": 0,
+   "path": "src/server/services/channel-integrations/giftbox/giftbox-voucher-events.worker.test.ts"
+  },
+  {
+   "additions": 58,
+   "changeType": "MODIFIED",
+   "deletions": 2,
+   "path": "src/server/services/channel-integrations/voucher-integration.ts"
+  },
+  {
+   "additions": 94,
+   "changeType": "MODIFIED",
+   "deletions": 1,
+   "path": "src/server/services/channel-integrations/worker.test.ts"
+  },
+  {
+   "additions": 42,
+   "changeType": "MODIFIED",
+   "deletions": 10,
+   "path": "src/server/services/channel-integrations/worker.ts"
+  },
+  {
+   "additions": 2,
+   "changeType": "MODIFIED",
+   "deletions": 2,
+   "path": "src/server/services/sync-runs/reconcile-restaurant-bookings.ts"
+  },
+  {
+   "additions": 44,
+   "changeType": "MODIFIED",
+   "deletions": 1,
+   "path": "src/server/services/bookings/bookings-api-client.ts"
+  },
+  {
+   "additions": 85,
+   "changeType": "ADDED",
+   "deletions": 0,
+   "path": "src/server/services/bookings/bookings-api-client.vouchers.test.ts"
+  },
+  {
+   "additions": 30,
+   "changeType": "MODIFIED",
+   "deletions": 0,
+   "path": "src/server/services/bookings/bookings-api-contracts.ts"
+  },
+  {
+   "additions": 4,
+   "changeType": "MODIFIED",
+   "deletions": 1,
+   "path": "src/server/services/vouchers/MODULE.md"
+  },
+  {
+   "additions": 3,
+   "changeType": "MODIFIED",
+   "deletions": 0,
+   "path": "src/server/services/vouchers/apply-voucher-code.test.ts"
+  },
+  {
+   "additions": 3,
+   "changeType": "MODIFIED",
+   "deletions": 0,
+   "path": "src/server/services/vouchers/validate-voucher-code.test.ts"
+  },
+  {
+   "additions": 4,
+   "changeType": "MODIFIED",
+   "deletions": 1,
+   "path": "src/server/services/webhooks/bookings-ingestion/MODULE.md"
+  },
+  {
+   "additions": 8,
+   "changeType": "MODIFIED",
+   "deletions": 16,
+   "path": "src/server/services/webhooks/bookings-ingestion/booking-family-handler/booking-envelope-schema.ts"
+  },
+  {
+   "additions": 0,
+   "changeType": "MODIFIED",
+   "deletions": 1,
+   "path": "src/server/services/webhooks/bookings-ingestion/booking-family-handler/index.ts"
+  },
+  {
+   "additions": 28,
+   "changeType": "MODIFIED",
+   "deletions": 16,
+   "path": "src/server/services/webhooks/bookings-ingestion/event-ingestion-pipeline/MODULE.md"
+  },
+  {
+   "additions": 15,
+   "changeType": "MODIFIED",
+   "deletions": 0,
+   "path": "src/server/services/webhooks/bookings-ingestion/event-ingestion-pipeline/envelope-schema.ts"
+  },
+  {
+   "additions": 41,
+   "changeType": "MODIFIED",
+   "deletions": 0,
+   "path": "src/server/services/webhooks/bookings-ingestion/event-ingestion-pipeline/ingest-event.test.ts"
+  },
+  {
+   "additions": 25,
+   "changeType": "MODIFIED",
+   "deletions": 7,
+   "path": "src/server/services/webhooks/bookings-ingestion/event-ingestion-pipeline/ingest-event.ts"
+  },
+  {
+   "additions": 38,
+   "changeType": "MODIFIED",
+   "deletions": 10,
+   "path": "src/server/services/webhooks/bookings-ingestion/event-ingestion-pipeline/process-event.ts"
+  },
+  {
+   "additions": 5,
+   "changeType": "MODIFIED",
+   "deletions": 2,
+   "path": "src/server/services/webhooks/bookings-ingestion/event-ingestion-pipeline/types.ts"
+  },
+  {
+   "additions": 3,
+   "changeType": "MODIFIED",
+   "deletions": 1,
+   "path": "src/server/services/webhooks/bookings-ingestion/event-ingestion-queue/ingestion-worker.ts"
+  },
+  {
+   "additions": 6,
+   "changeType": "MODIFIED",
+   "deletions": 4,
+   "path": "src/server/services/webhooks/bookings-ingestion/ingestion-vocab/MODULE.md"
+  },
+  {
+   "additions": 2,
+   "changeType": "MODIFIED",
+   "deletions": 0,
+   "path": "src/server/services/webhooks/bookings-ingestion/ingestion-vocab/event-family.ts"
+  },
+  {
+   "additions": 13,
+   "changeType": "MODIFIED",
+   "deletions": 1,
+   "path": "src/server/services/webhooks/bookings-ingestion/ingestion-vocab/event-types.ts"
+  },
+  {
+   "additions": 63,
+   "changeType": "ADDED",
+   "deletions": 0,
+   "path": "src/server/services/webhooks/bookings-ingestion/voucher-family-handler/MODULE.md"
+  },
+  {
+   "additions": 13,
+   "changeType": "ADDED",
+   "deletions": 0,
+   "path": "src/server/services/webhooks/bookings-ingestion/voucher-family-handler/index.ts"
+  },
+  {
+   "additions": 74,
+   "changeType": "ADDED",
+   "deletions": 0,
+   "path": "src/server/services/webhooks/bookings-ingestion/voucher-family-handler/voucher-envelope-schema.test.ts"
+  },
+  {
+   "additions": 95,
+   "changeType": "ADDED",
+   "deletions": 0,
+   "path": "src/server/services/webhooks/bookings-ingestion/voucher-family-handler/voucher-envelope-schema.ts"
+  },
+  {
+   "additions": 95,
+   "changeType": "ADDED",
+   "deletions": 0,
+   "path": "src/server/services/webhooks/bookings-ingestion/voucher-family-handler/voucher-family-handler.ts"
+  },
+  {
+   "additions": 3,
+   "changeType": "MODIFIED",
+   "deletions": 1,
+   "path": "src/test/README.md"
+  },
+  {
+   "additions": 19,
+   "changeType": "MODIFIED",
+   "deletions": 1,
+   "path": "src/test/fixtures/booking-notification-harness.ts"
+  },
+  {
+   "additions": 8,
+   "changeType": "MODIFIED",
+   "deletions": 0,
+   "path": "src/test/fixtures/in-memory-vouchers.ts"
+  }
+ ],
+ "headRefName": "feature/taskm5r-handle-voucher-event-redeem-cancel",
+ "headRefOid": "cc50696660cf4d1e520f67c8fc8552193e6a3a9b",
+ "isDraft": false,
+ "mergedAt": null,
+ "number": 198,
+ "reviewRequests": [
+  {
+   "__typename": "User",
+   "id": "MDQ6VXNlcjU1NTU=",
+   "login": "ValiDraganescu",
+   "name": "Repo Owner"
+  }
+ ],
+ "state": "OPEN",
+ "statusCheckRollup": [
+  {
+   "__typename": "CheckRun",
+   "completedAt": "2026-10-16T08:54:38Z",
+   "conclusion": "SUCCESS",
+   "detailsUrl": "https://github.com/acme-corp/bookings-api/actions/runs/38876829286/job/116893777372",
+   "name": "Head commit already tested",
+   "startedAt": "2026-10-16T08:54:34Z",
+   "status": "COMPLETED",
+   "workflowName": "CI"
+  },
+  {
+   "__typename": "CheckRun",
+   "completedAt": "2026-10-16T08:55:35Z",
+   "conclusion": "SUCCESS",
+   "detailsUrl": "https://github.com/acme-corp/bookings-api/actions/runs/38876829286/job/116893812995",
+   "name": "Test",
+   "startedAt": "2026-10-16T08:54:40Z",
+   "status": "COMPLETED",
+   "workflowName": "CI"
+  },
+  {
+   "__typename": "CheckRun",
+   "completedAt": "2026-10-16T08:55:47Z",
+   "conclusion": "SUCCESS",
+   "detailsUrl": "https://github.com/acme-corp/bookings-api/actions/runs/38876829286/job/116893813097",
+   "name": "Lint and typecheck",
+   "startedAt": "2026-10-16T08:54:40Z",
+   "status": "COMPLETED",
+   "workflowName": "CI"
+  },
+  {
+   "__typename": "CheckRun",
+   "completedAt": "2026-10-16T08:55:21Z",
+   "conclusion": "SUCCESS",
+   "detailsUrl": "https://github.com/acme-corp/bookings-api/actions/runs/38876829286/job/116893813092",
+   "name": "Feature specs compile and typecheck",
+   "startedAt": "2026-10-16T08:54:40Z",
+   "status": "COMPLETED",
+   "workflowName": "CI"
+  }
+ ],
+ "title": "feat(vouchers): spend and give back GiftBox vouchers on voucher events",
+ "updatedAt": "2026-10-16T08:54:29Z",
+ "url": "https://github.com/acme-corp/bookings-api/pull/198"
+}

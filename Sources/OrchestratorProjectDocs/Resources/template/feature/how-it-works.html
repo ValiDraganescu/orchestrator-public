@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en" data-theme="system">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__: how it works</title>
+<link rel="stylesheet" href="__TOKENS_CSS__">
+<link rel="stylesheet" href="__PAGE_CSS__">
+<script src="__DIAGRAM_JS__"></script>
+</head>
+<body>
+<main class="wrap doc">
+  <h1>How it works</h1>
+  <p>One figure per question a reader would ask.</p>
+  <div id="figs"></div>
+</main>
+<script>
+// One entry per question: { q, lead, svg: () => `<svg class="dg" viewBox="0 0 800 200">${DEFS}…</svg>`, caption }
+const FIGURES = [];
+
+document.getElementById("figs").innerHTML = FIGURES.length
+  ? FIGURES.map((f) => `<div class="card"><figure class="fig"><h2>${f.q}</h2><p class="muted">${f.lead}</p>${f.svg()}<figcaption>${f.caption}</figcaption></figure></div>`).join("")
+  : `<div class="card muted">The figures appear here once the architecture is settled.</div>`;
+</script>
+</body>
+</html>

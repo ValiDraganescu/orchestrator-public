@@ -1,0 +1,177 @@
+{
+  "manifest_version": 3,
+  "name": "Orchestrator",
+  "version": "0.7.1",
+  "description": "Orchestrator — password autofill, X drafts, YouTube downloads, Vanish Cam (🤙 to vanish from Google Meet) and Photo Cam (stream a photo instead of your camera).",
+  "permissions": [
+    "nativeMessaging",
+    "activeTab",
+    "storage",
+    "unlimitedStorage"
+  ],
+  "background": {
+    "service_worker": "src/background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "src/content/notifications.js",
+        "src/content/username-field.js",
+        "src/content/passwords.js",
+        "src/content/main.js"
+      ],
+      "css": [
+        "src/styles/picker.css"
+      ]
+    },
+    {
+      "matches": [
+        "https://x.com/*",
+        "https://*.x.com/*",
+        "https://twitter.com/*",
+        "https://*.twitter.com/*"
+      ],
+      "js": [
+        "src/content/x-drafts-core.js",
+        "src/content/x-drafts-client.js",
+        "src/content/x-drafts-editor.js",
+        "src/content/x-drafts-ui.js",
+        "src/content/x-drafts-posted.js",
+        "src/content/x-drafts-compose.js",
+        "src/content/x-drafts-reply.js",
+        "src/content/x-articles-core.js",
+        "src/content/x-articles-editor.js",
+        "src/content/x-articles-compose.js",
+        "src/content/x-drafts-main.js"
+      ],
+      "css": [
+        "src/styles/x-drafts.css"
+      ]
+    },
+    {
+      "matches": [
+        "https://x.com/*",
+        "https://*.x.com/*",
+        "https://twitter.com/*",
+        "https://*.twitter.com/*"
+      ],
+      "js": [
+        "src/page/x-post-observer.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://x.com/*",
+        "https://*.x.com/*"
+      ],
+      "js": [
+        "src/page/x-article-bridge.js"
+      ],
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://actionscenter.google.com/*"
+      ],
+      "js": [
+        "src/actionscenter/di-cycle-guard.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://www.youtube.com/*",
+        "https://m.youtube.com/*"
+      ],
+      "js": [
+        "src/content/youtube.js"
+      ],
+      "css": [
+        "src/styles/youtube.css"
+      ]
+    },
+    {
+      "matches": [
+        "https://meet.google.com/*"
+      ],
+      "js": [
+        "src/vanish/vanish-bridge.js"
+      ],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://meet.google.com/*"
+      ],
+      "js": [
+        "src/vanish/vanish-core.js",
+        "src/vanish/vanish-fish.js",
+        "src/vanish/vanish-gl.js",
+        "src/vanish/vanish-panel.js",
+        "src/vanish/vanish-cam.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "src/photocam/photo-cam-core.js",
+        "src/photocam/photo-cam-panel.js",
+        "src/photocam/photo-cam-bridge.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true
+    },
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "src/photocam/photo-cam-core.page.js",
+        "src/photocam/photo-cam.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true,
+      "world": "MAIN"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "src/vanish/engine.html"
+      ],
+      "matches": [
+        "https://meet.google.com/*"
+      ]
+    }
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "64": "icons/icon64.png",
+    "96": "icons/icon96.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "Orchestrator",
+    "default_popup": "src/popup/popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png"
+    }
+  }
+}

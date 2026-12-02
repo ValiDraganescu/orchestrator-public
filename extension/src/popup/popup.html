@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Orchestrator</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header class="head">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#F2A93B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="2.5"></circle><circle cx="18" cy="12" r="2.5"></circle><circle cx="6" cy="18" r="2.5"></circle><path d="M8.5 6h3a3 3 0 0 1 3 3M8.5 18h3a3 3 0 0 0 3-3"></path></svg>
+    <span class="brand">Orchestrator</span>
+    <span id="version" class="version" title="Extension version · build time"></span>
+    <span id="conn" class="conn" data-state="checking"><span class="conn-dot"></span><span id="conn-label">Connecting…</span></span>
+  </header>
+  <main>
+    <section id="panel-drafts" class="panel"></section>
+  </main>
+  <footer class="foot">Ask any agent to write a post, thread or article; it shows up here and in x.com's composers.</footer>
+  <script src="../content/x-drafts-core.js"></script>
+  <script src="../content/x-articles-core.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

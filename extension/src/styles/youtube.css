@@ -1,0 +1,114 @@
+/* Orchestrator's download pill on YouTube's watch page: drawn like the
+   like / dislike pill next to it (tonal, rounded, Roboto 14/500). YouTube
+   renames its classes and theme variables, so the colours follow its
+   `html[dark]` attribute and the height is measured from a neighbour
+   (`--orc-yt-height`, set by youtube.js). */
+
+.orc-yt-pill {
+  --orc-yt-height: 36px;
+  --orc-yt-bg: rgba(0, 0, 0, 0.05);
+  --orc-yt-bg-hover: rgba(0, 0, 0, 0.1);
+  --orc-yt-bg-active: rgba(0, 0, 0, 0.2);
+  --orc-yt-fg: #0f0f0f;
+  --orc-yt-divider: rgba(0, 0, 0, 0.1);
+  --orc-yt-failed: #cc0000;
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  height: var(--orc-yt-height);
+  margin-right: 8px;
+  border-radius: calc(var(--orc-yt-height) / 2);
+  background: var(--orc-yt-bg);
+  overflow: hidden;
+  font-family: "Roboto", "Arial", sans-serif;
+}
+
+html[dark] .orc-yt-pill {
+  --orc-yt-bg: rgba(255, 255, 255, 0.1);
+  --orc-yt-bg-hover: rgba(255, 255, 255, 0.2);
+  --orc-yt-bg-active: rgba(255, 255, 255, 0.3);
+  --orc-yt-fg: #f1f1f1;
+  --orc-yt-divider: rgba(255, 255, 255, 0.2);
+  --orc-yt-failed: #ff4e45;
+}
+
+.orc-yt-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 100%;
+  margin: 0;
+  padding: 0 16px 0 12px;
+  border: 0;
+  background: transparent;
+  color: var(--orc-yt-fg);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.1s;
+}
+
+.orc-yt-button:hover:not(:disabled) {
+  background: var(--orc-yt-bg-hover);
+}
+
+.orc-yt-button:active:not(:disabled) {
+  background: var(--orc-yt-bg-active);
+}
+
+.orc-yt-button:focus-visible {
+  outline: 2px solid var(--orc-yt-fg);
+  outline-offset: -2px;
+}
+
+.orc-yt-button:disabled {
+  cursor: default;
+}
+
+.orc-yt-icon {
+  display: inline-flex;
+  width: 24px;
+  height: 24px;
+}
+
+.orc-yt-icon svg {
+  width: 24px;
+  height: 24px;
+}
+
+/* Progress text stays the same width as it counts up. */
+.orc-yt-busy .orc-yt-label {
+  font-variant-numeric: tabular-nums;
+  min-width: 3ch;
+}
+
+.orc-yt-busy .orc-yt-icon {
+  opacity: 0.6;
+}
+
+.orc-yt-failed {
+  color: var(--orc-yt-failed);
+}
+
+/* Already in the library: the check in YouTube's green. */
+.orc-yt-pill {
+  --orc-yt-owned: #2ba640;
+}
+
+html[dark] .orc-yt-pill {
+  --orc-yt-owned: #3ec95a;
+}
+
+.orc-yt-owned .orc-yt-icon {
+  color: var(--orc-yt-owned);
+}
+
+.orc-yt-divider {
+  flex: none;
+  width: 1px;
+  height: 24px;
+  background: var(--orc-yt-divider);
+}

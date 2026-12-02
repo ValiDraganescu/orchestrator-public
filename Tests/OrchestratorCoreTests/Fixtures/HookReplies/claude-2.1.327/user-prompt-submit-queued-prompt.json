@@ -1,0 +1,10 @@
+{
+  "session_id": "c373e1b0-e6e1-4792-ae4f-4800dfbe0be0",
+  "transcript_path": "<config>/projects/<project>/c373e1b0-e6e1-4792-ae4f-4800dfbe0be0.jsonl",
+  "cwd": "<spike>/M",
+  "scratchpad_dir": "<tmp>/<project>/c373e1b0-e6e1-4792-ae4f-4800dfbe0be0/scratchpad",
+  "prompt_id": "a5f62b5c-ded8-425b-96c3-dc4729d4299c",
+  "permission_mode": "bypassPermissions",
+  "hook_event_name": "UserPromptSubmit",
+  "prompt": "PROBE-QUEUED-1: reply with the single word queued."
+}

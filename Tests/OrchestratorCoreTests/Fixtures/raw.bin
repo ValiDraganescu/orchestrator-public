@@ -1,0 +1,32 @@
+7[r8[?25h[?25l[?2004h[?1004h[?2031h
+[38;2;255;107;128m────────────────────────────────────────────────────────────────────────────────[39m
+[2C[38;2;255;107;128m[1mWARNING:[1CLoading[1Cdevelopment[1Cchannels[22m[39m
+
+[2C--dangerously-load-development-channels[1Cis[1Cfor[1Clocal[1Cchannel[1Cdevelopment
+[2Conly.[1CDo[1Cnot[1Cuse[1Cthis[1Coption[1Cto[1Crun[1Cchannels[1Cyou[1Chave[1Cdownloaded[1Coff[1Cthe
+[2Cinternet.
+
+[2CPlease[1Cuse[1C--channels[1Cto[1Crun[1Ca[1Clist[1Cof[1Capproved[1Cchannels.
+
+[2C[38;2;153;153;153mChannels:[1Cserver:orchestrator[39m
+
+[2C[38;2;177;185;249m❯[1C[38;2;153;153;153m1.[1C[38;2;177;185;249mI[1Cam[1Cusing[1Cthis[1Cfor[1Clocal[1Cdevelopment[39m
+[4C[38;2;153;153;153m2.[1C[39mExit
+
+[2C[38;2;153;153;153m[3mEnter[1Cto[1Cconfirm[1C·[1CEsc[1Cto[1Ccancel[23m[39m
+[2C[4A[>0q[c]0;✳ Claude Code[2D[4B[16A[38;2;215;119;87m╭───[1CClaude Code[1C[38;2;153;153;153mv2.1.143[1C[38;2;215;119;87m─────────────────────────────────────────────────────╮[1B│[39m                                                    [2m[38;2;215;119;87m│[39m[22m [38;2;215;119;87m[1mTips for getting [22m[39m       [38;2;215;119;87m│[1B│[1C[39m               [1mWelcome back Albert![22m  [14C[2m[38;2;215;119;87m│[1C[22m[1mstarted[17C[22m│[1B│[52C[2m│[1C[39m[22mRun[1C/init[1Cto[1Ccreate[1Ca[1C…[1C[38;2;215;119;87m│[1B│[1C[39m                     [38;2;215;119;87m▗[48;2;215;119;87m[38;2;0;0;0m ▗   ▖ [49m[38;2;215;119;87m▖[39m         [1C  [1C   [1C    [2m[38;2;215;119;87m│[1C[22m───────────────────────[1C│[1B│[1C[39m     [1C  [1C   [1C   [1C    [1C[48;2;215;119;87m       [49m  [1C   [1C        [1C   [1C  [2m[38;2;215;119;87m│[39m[22m [38;2;215;119;87m[1mWhat's new[22m[39m [1C   [1C   [5C[38;2;215;119;87m│[1B│[1C[39m         [14C[38;2;215;119;87m▘▘ ▝▝[23C[2m│[1C[39m[22mAdded[1Cplugin[1Cdependenc…[1C[38;2;215;119;87m│[1B│[3C[38;2;153;153;153mOpus 4.7 (1M context) with xh… · Claude Max · [3C[2m[38;2;215;119;87m│[1C[39m[22mAdded[1Cprojected[1Ccontex…[1C[38;2;215;119;87m│[1B│[1C[39m  [38;2;153;153;153mAlbert Einstein[39m    [1C  [1C   [1C [1C    [1C  [1C        [1C   [2m[38;2;215;119;87m│[39m[22m Added[1C`worktree.bgIsol…[1C[38;2;215;119;87m│[1B│[11C[38;2;153;153;153m/private/tmp/orc-claude-spike[12C[2m[38;2;215;119;87m│[1C[22m[38;2;153;153;153m[3m/release-notes for more[1C[23m[38;2;215;119;87m│[1B╰──────────────────────────────────────────────────────────────────────────────╯[2C[2B[38;2;255;107;128mListening for channel messages from: server:orchestrator[2C[1B[38;2;153;153;153mExperimental · inbound messages will be pushed into this session, this carries[2C[1B prompt injection risks. Restart Claude Code without [2C[1B--dangerously-load-development-channels to disable.[39m
+[2C[38;2;255;193;7mserver:orchestrator[1C·[1Cno[1CMCP[1Cserver[1Cconfigured[1Cwith[1Cthat[1Cname[39m
+
+[38;2;136;136;136m────────────────────────────────────────────────────────────────────────────────[39m
+❯ [7mT[27m[2mry[1C"fix[1Ctypecheck[1Cerrors"[22m
+[38;2;136;136;136m────────────────────────────────────────────────────────────────────────────────[39m
+[2C[38;2;255;107;128m⏵⏵[1Cbypass[1Cpermissions[1Con[38;2;153;153;153m (shift+tab[1Cto[1Ccycle)[14C◉[1Cxhigh[1C·[1C/effort[39m
+[2C[3A[2D[3B[2C[1A[38;2;153;153;153m░░░░░░░░░░░░░░░░░░░░ Opus 4.7 (1M context) | --[39m
+[2C[38;2;255;107;128m⏵⏵[1Cbypass[1Cpermissions[1Con[38;2;153;153;153m (shift+tab[1Cto[1Ccycle)[39m
+[2C[4A[2D[4B[2C[4A/orc-pm implement /tmp/orc-claude-spike/PRD_DUMMY.md[1B  [7m [27m[K[1B[38;2;136;136;136m────────────────────────────────────────────────────────────────────────────────[2C[1B[38;2;153;153;153m░░░░░░░░░░░░░░░░░░░░ Opus 4.7 (1M context) | --[8Cctrl+g to edit in Vim[39m
+[2C[38;2;255;107;128m⏵⏵[1Cbypass[1Cpermissions[1Con[38;2;153;153;153m (shift+tab[1Cto[1Ccycle)[39m
+[2C[4A[2D[4B[57C[2A    [38;2;153;153;153m◉ xhigh · /effort[39m
+
+[2C[4A[2D[4B[2C[4A[38;2;177;185;249m/quit[1B[39m  [7m [27m[K[1B[38;2;136;136;136m────────────────────────────────────────────────────────────────────────────────[2C[1B[38;2;153;153;153m░░░░░░░░░░░░░░░░░░░░ Opus 4.7 (1M context) | --[12C◉ xhigh · /effort[39m
+[2C[38;2;255;107;128m⏵⏵[1Cbypass[1Cpermissions[1Con[38;2;153;153;153m (shift+tab[1Cto[1Ccycle)[39m
+[2C[4A

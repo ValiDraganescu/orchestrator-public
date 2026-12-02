@@ -1,0 +1,15 @@
+{
+  "session_id": "895041da-4665-4481-ab46-3e987bc7c334",
+  "transcript_path": "<config>/projects/<project>/895041da-4665-4481-ab46-3e987bc7c334.jsonl",
+  "cwd": "<spike>/A",
+  "prompt_id": "af90f4da-68e7-4ba2-8fc4-91a534f2d383",
+  "permission_mode": "default",
+  "effort": {
+    "level": "medium"
+  },
+  "hook_event_name": "Stop",
+  "stop_hook_active": true,
+  "last_assistant_message": "the zebra codeword is ZEBRA-42.",
+  "background_tasks": [],
+  "session_crons": []
+}

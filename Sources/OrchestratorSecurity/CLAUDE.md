@@ -1,0 +1,31 @@
+# CVE Watch (`OrchestratorSecurity`)
+
+Near-real-time CVEs matched against every project's dependencies on its main branch (read from git at the fetched commit; every checkout gets a branch delta against it), and against this Mac (Nix profile, Homebrew, local Docker images). Spec and the facts it rests on: `docs/specs/cve-watch.md`. Vocabulary: `CONTEXT.md`. Shared types: `SecurityModel.swift`.
+
+| Part | Files | Write-up |
+|---|---|---|
+| Records + store | `CVERecord` (CVE JSON 5 → `CVESummary` + `AffectedPackage`), `SecurityDatabase*` (`<App Support>/security.sqlite`, the `PullRequestDatabase` sqlite conventions) | below |
+| Feeds | `CVEFeed` (cvelistV5 `deltaLog.json`, 5 min, cursor + ETag), `KEVFeed` (hourly), `EPSSClient` (FIRST API, 100 per call), `NVDClient` (per CVE, 12 h) | below |
+| Inventory | `Inventory/` (lockfile parsers, scanner, FSEvents watcher, Docker, Nix, Homebrew) | `Inventory/CLAUDE.md` |
+| Matching | `VersionRange` (+ `RPMVersion`, rpm's `rpmvercmp`), `CVSS`, `PackageURL`, `OSVClient` (Red Hat rows asked under `::baseos` and `::appstream`), `AmazonLinuxAdvisories` (ALAS from the repo's `updateinfo.xml.gz`, one advisory per CVE, `FixSource.vendor`; OSV has no Amazon Linux), `Gzip`, `Matcher` (distro releases exact: `Ecosystem.covers`) (OSV path + CVE-List fast path, fix-source precedence, closing, watchlist), `NixAliases` | below |
+| Field reports | `FieldReports` (Grok via `AskGrok`: prompt, JSON-block parse, budget, refresh) | spec §7 |
+| Main branch + deltas | `Inventory/MainBranch` (resolve + fetch the branch, merge-base, inventory at a commit), `SecurityDatabase+MainHeads` (`main_heads`), `Engine/SecurityEngine+MainBranch` (sync, deltas, Rescan summary, fix PRs), `Engine/CheckoutDelta` (+ `RescanSummary`), `Engine/GitHubPullRequestStates` (`gh pr view`) | spec §8d |
+| Outdated dependencies | `Outdated/` (registry client for npm, PyPI, crates.io, Go proxy, RubyGems, Packagist, SwiftPM tags; `package_releases`; report at read time; `UpgradeBrief`), `Engine/SecurityEngine+Releases` (the `releases` pass, alerts, Upgrade with agent), `cve_outdated` | `Outdated/CLAUDE.md` |
+| Fix agents | `FixBrief` (targets: `.pullRequest` for the fix agent, `.newWorktree` for Copy for agent on a main finding, `.currentBranch` for a branch finding; worktree names) | spec §11 |
+| Engine + store | `Engine/` (`SecurityEngine` actor, `SecurityEngine+Recheck` (when `Matcher.revision` moves past `matcher_meta`, every open CNA finding runs through the current matcher once at start: not matched → ignored with the reason, still matched → fix data refreshed; bump `Matcher.revision` with any matching-rule change), `SecurityStore` `@MainActor`, settings, alerts, auto-fix queue) | `Engine/CLAUDE.md` |
+| MCP + Doctor | `SecurityControlHandlers` (`cve_*`; the wire shapes in `SecurityControlHandlers+Wire`: compact on purpose (finding rows carry only set flags, id `vuln|ecosystem|package|installed` which every `finding_id` takes, `limit` + `more`; `cve_get` affected as one line per range with ADP vendor rows counted unless `package` names one), relayed by `orc` as one-line JSON: keep new fields out unless an agent acts on them; `assess` = store + live OSV for a list of versions, shared by `cve_check_package` and `cve_check_changes`), `SecurityControlHandlers+Changes` (`cve_check_changes`: a branch's dependency diff from `Inventory/DependencyChanges`, every incoming version assessed in one OSV batch (`SecurityEngine.checkPackagesLive`), what upgrades resolve; the PR reviewer calls it with pr_context's base_sha / head_sha), `SecurityDoctorChecks` (group "CVE Watch") | spec §12–§13 |
+
+App side (`Sources/Orchestrator/Security/`): `SecurityWiring` (the one store, boot, handlers, Doctor, the control plane), `SecurityProjectsFeed` (roots + worktrees + pinned default branch → the engine; frees findings whose agent terminal closed before a PR), `SecurityAgentLauncher` (worktree forked from the fetched `origin/<branch>` via `Worktrees.create` + `ProjectInitializer`, spawn via `TerminalStore.addClaudeChild(ofRoot:inWorktree:…)`), `SecurityAlertDelivery` (Mac notification routed back through `AgentNotifier`; phone = a one-off reminder a minute out; branch alerts: a `notice` to the checkout's agents + a notification with a Copy brief action), `SecurityBranchAgents` (the agents of a checkout, `deliverFromApp` as `cve-watch`). Views: `Views/Security/` (tab), `Views/Projects/Library/Security/` (project page), `Views/Settings/SecuritySettings.swift`; write-up in `Sources/Orchestrator/Views/Security/CLAUDE.md`.
+
+Rules that matter here:
+- **Only starred projects are scanned automatically and alert**; the others are scanned when the user presses Rescan and never notify or auto-fix (`SecurityProject.autoScan`, `Engine/CLAUDE.md`).
+- **The network goes through `HTTPFetching`**, so every test injects canned responses; live tests are opt-in with `CVE_LIVE=1`.
+- **Subprocesses (docker, nix-store, brew) only through `ToolRunner` / `LoggedProcess`**, off main, never from a view body.
+- **Grok's field report is untrusted web content.** It never sets or closes a finding (`FixSource.fieldReport` is a hint); briefs fence it with a nonce.
+- **The report is the main branch's, read from git, never a working tree** (except a project without git). A worktree is a delta in memory: never stored, never auto-fixed.
+- **A finding closes only when a rescan of main no longer has the version.** Never on an agent's say-so, never when its PR merely opens.
+- **Git only through `ToolRunner`** (`MainBranch.gitRunner()`: `LC_ALL=C`, no credential prompt), off main; a fetch touches only `refs/remotes/<remote>/<branch>`, never a checkout.
+- **Ecosystem ranges decide when they exist**: a GHSA / OSV / vendor entry for the package outranks a CNA's one range over every release line, for the hit and for the fix (the fix of the range the installed version is in). A CNA range decides only alone, and a name-only (`possible`) match never offers a fix on another major line.
+- **Never wait on NVD**: since April 2026 NIST enriches few CVEs; severity comes from the CNA, then CISA's ADP container.
+
+Tests: `OrchestratorSecurityTests` (≈310; `MainBranchTests` over real git repos, `SecurityEngineMainBranchTests` over fakes; fixtures under `Fixtures/feeds|inventory|matching`, all real captures).

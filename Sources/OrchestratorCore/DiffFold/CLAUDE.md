@@ -1,0 +1,12 @@
+# Terminal diff folding
+
+Claude Code's edit diffs fold in every terminal: the `⏺ Update(path)` row and its `⎿  Added 4 lines, removed 1 line` summary stay, the numbered diff rows under them hide, and the summary gets a dim "▸ show diff (14 lines)". Click it to open the diff ("▾ hide diff" closes it again). The full diff lives in the file viewer (the header's Changes toggle, `FileTree/Diff/`). Why it's done at display time, in a vendored SwiftTerm: [ADR 0011](../../../docs/adr/0011-terminal-folds-diffs-at-display-time.md).
+
+- **The buffer is never touched.** Claude's cursor moves and full-screen repaints all land in SwiftTerm's real buffer. The view draws `Terminal.displayBuffer`, a copy of the normal buffer's row list without the hidden rows (`Vendor/SwiftTerm/.../RowFolding.swift`), rebuilt when output arrives or the viewport moves. Copy, selection and SwiftTerm's search work on what's shown.
+- **What folds** (`ClaudeDiffFolder`): a row starting `⏺` / `●` + a writing tool (`Update(`, `Write(`, `Edit(`, `MultiEdit(`, `Create(`, `NotebookEdit(`), then a `⎿` row, then the rows indented past it (column 6+). Claude places text with cursor moves, so gaps are often empty cells: NUL counts as a space. A file changed by any other tool (a Bash script, a formatter) shows its diff under that tool's output behind `⎿  Updated <path> (+N -M)` (also Created / Wrote): that row is a summary by itself and folds the indented rows under it, whatever tool is above. A diff Claude asks permission for has no `⎿` summary, so it never folds.
+- **Expanded stays expanded** while Claude repaints the row in place (the flag is on the summary's `BufferLine`); a different row there starts folded.
+- **Scroll position is a buffer row.** A scroll on the folded view moves the live viewport to the row the display row shows (`setViewYDisp`), and the display's position is derived back from it. The host's scroll-lock (`TerminalHostView.dataReceived`) saves the buffer row and restores through `displayRow(forBufferRow:)`.
+- **⌘F opens every fold** while the find bar shows (`suspendDiffFolding`), so counting and stepping see the same rows; closing the bar folds them again.
+- **View → Fold Edit Diffs in Terminals** (`TerminalDiffFolding`, `UserDefaults` `terminal.foldEditDiffs`, on by default) switches it for every terminal.
+
+Tests: `DiffFoldTests` (row kinds, fold + untouched buffer, click toggle, in-place repaints, permission prompts, find, the menu switch, bottom rows with folds in scrollback, scroll-lock, a short session).

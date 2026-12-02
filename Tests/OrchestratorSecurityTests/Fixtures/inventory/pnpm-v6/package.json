@@ -1,0 +1,55 @@
+{
+  "name": "fleet-driver",
+  "private": true,
+  "version": "1.1.0",
+  "scripts": {
+    "build": "turbo build",
+    "dev": "turbo dev",
+    "dev:driver": "turbo dev --filter=driver-connect",
+    "dev:dispatcher": "turbo dev --filter=dispatcher-connect",
+    "lint": "turbo lint",
+    "format": "prettier --write \"**/*.{ts,tsx,md}\"",
+    "prepare": "pnpx husky"
+  },
+  "devDependencies": {
+    "@repo/eslint-config": "workspace:*",
+    "@repo/typescript-config": "workspace:*",
+    "@types/leaflet": "^1.9.8",
+    "@types/validator": "^13.11.9",
+    "csv-parser": "^3.0.0",
+    "csv-writer": "^1.6.0",
+    "husky": "9.1.5",
+    "prettier": "^3.1.0",
+    "semver": "7.6.3",
+    "turbo": "1.12.5"
+  },
+  "packageManager": "pnpm@8.6.10",
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "@radix-ui/react-accordion": "^1.2.1",
+    "@radix-ui/react-dialog": "^1.1.2",
+    "@radix-ui/react-progress": "^1.1.0",
+    "@radix-ui/react-select": "^2.1.2",
+    "cmdk": "^1.0.0",
+    "embla-carousel-react": "^8.0.1",
+    "firebase-admin": "12.0.0",
+    "http_ece": "1.2.0",
+    "leaflet": "^1.9.4",
+    "ngeohash": "^0.6.3",
+    "react-leaflet": "5.0.0",
+    "react-leaflet-cluster": "4.0.0",
+    "validator": "13.15.26"
+  },
+  "pnpm": {
+    "overrides": {
+      "@types/react": "19.2.7",
+      "@types/react-dom": "19.2.3",
+      "http_ece": "1.2.0"
+    },
+    "ignoredBuiltDependencies": [
+      "unrs-resolver"
+    ]
+  }
+}
