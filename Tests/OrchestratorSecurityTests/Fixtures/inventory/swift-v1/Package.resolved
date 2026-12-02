@@ -1,0 +1,17 @@
+{
+  "object": {
+    "pins": [
+      {
+        "package": "SwiftNIO",
+        "repositoryURL": "https://github.com/apple/swift-nio.git",
+        "state": { "branch": null, "revision": "abc", "version": "2.65.0" }
+      },
+      {
+        "package": "Experimental",
+        "repositoryURL": "https://github.com/example/experimental.git",
+        "state": { "branch": "main", "revision": "def", "version": null }
+      }
+    ]
+  },
+  "version": 1
+}
