@@ -15,6 +15,8 @@ A native macOS app for working with coding agents. Its core is a tree of termina
 | Weather | Forecasts over painted scenes. |
 | Wallpaper | A live wallpaper on every desktop: particle flows, nebulae, Lenia, a sea floor. |
 
+Outside the tabs there is a launcher: ⌘Space in any app opens apps and files, calculates, and snaps the front window to a half, a third or a corner.
+
 The first launch shows a tour where you choose which of these to keep. Settings ▸ Features changes it later.
 
 This started as personal software, built for one machine. It is published as it is: expect rough edges, and paths or defaults that assume a setup like the author's.

@@ -187,6 +187,8 @@ struct OrchestratorApp: App {
         }
         // The live wallpaper: started again here when it was left on.
         WallpaperController.shared.boot()
+        // The launcher's hotkeys (⌘Space, the window layouts).
+        LauncherController.shared.start()
         TerminalFileLinkReveal.install(on: store)
         // A notification click lands on the finding (Project ▸ Security, or
         // the Security tab's This Mac scope) in the window on that project.

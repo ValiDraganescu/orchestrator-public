@@ -6,6 +6,7 @@ import SwiftUI
 /// then call `openSettings()` to land on that tab.
 enum SettingsTab: String, Hashable {
     case features
+    case launcher
     case narration
     case notifications
     case claudeProfiles = "claude_profiles"
@@ -27,6 +28,9 @@ struct SettingsView: View {
             FeaturesSettings()
                 .tabItem { Label("Features", systemImage: "switch.2") }
                 .tag(SettingsTab.features)
+            LauncherSettings()
+                .tabItem { Label("Launcher", systemImage: "command") }
+                .tag(SettingsTab.launcher)
             NarrationSettings()
                 .tabItem { Label("Narration", systemImage: "speaker.wave.2") }
                 .tag(SettingsTab.narration)

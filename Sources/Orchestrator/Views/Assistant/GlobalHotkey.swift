@@ -25,10 +25,12 @@ final class GlobalHotkey {
     ///   - keyCode: virtual key code (e.g. `kVK_Space`).
     ///   - modifiers: Carbon modifier mask (e.g. `optionKey`).
     ///   - id: unique per hotkey in this process.
-    init?(keyCode: UInt32, modifiers: UInt32, id: UInt32, onPress: @escaping () -> Void) {
+    ///   - allowInLab: only for a hotkey the Lab has its own keys for
+    ///     (the launcher's, stored per app).
+    init?(keyCode: UInt32, modifiers: UInt32, id: UInt32, allowInLab: Bool = false, onPress: @escaping () -> Void) {
         // The Lab runs beside the daily driver; a second registration of
         // the same keys would steal them from it.
-        guard !AppFlavor.isLab else { return nil }
+        guard allowInLab || !AppFlavor.isLab else { return nil }
         self.id = id
         self.onPress = onPress
         var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))

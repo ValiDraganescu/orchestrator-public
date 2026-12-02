@@ -19,6 +19,8 @@ public enum AppFeature: String, CaseIterable, Identifiable, Sendable {
     case audio
     case weather
     case wallpaper
+    /// The launcher (⌘Space): apps, files, a calculator, window layouts.
+    case launcher
     /// Dictation into any app (⌥Space): on-device speech to text.
     case dictation
     /// Agents read their end-of-turn summary aloud: on-device text to speech.
@@ -34,6 +36,7 @@ public enum AppFeature: String, CaseIterable, Identifiable, Sendable {
 
     public var title: String {
         switch self {
+        case .launcher: return "Launcher"
         case .dictation: return "Dictation"
         case .narration: return "Narration"
         default: return tab?.label ?? rawValue
@@ -42,6 +45,7 @@ public enum AppFeature: String, CaseIterable, Identifiable, Sendable {
 
     public var icon: String {
         switch self {
+        case .launcher: return "command"
         case .dictation: return "mic"
         case .narration: return "speaker.wave.2"
         default: return tab?.icon ?? "square"
@@ -61,6 +65,7 @@ public enum AppFeature: String, CaseIterable, Identifiable, Sendable {
         case .audio: return "A player for audio and video, with YouTube downloads."
         case .weather: return "The forecast for your places, over painted scenes."
         case .wallpaper: return "A live wallpaper on every desktop: particles, nebulae, Lenia, a sea floor."
+        case .launcher: return "Open apps and files, calculate and arrange windows from any app with ⌘Space."
         case .dictation: return "Speak into any app with ⌥Space. Runs on this Mac."
         case .narration: return "Agents read their summary aloud when a turn ends. Runs on this Mac."
         }
@@ -72,6 +77,7 @@ public enum AppFeature: String, CaseIterable, Identifiable, Sendable {
         case .projects: return ["cli.git", "cli.claude", "cli.grok", "cli.node", "cli.jq"]
         case .pullRequests: return ["cli.gh"]
         case .servers: return ["system.local-https"]
+        case .launcher: return ["system.accessibility"]
         case .dictation: return ["system.microphone", "system.accessibility"]
         default: return []
         }

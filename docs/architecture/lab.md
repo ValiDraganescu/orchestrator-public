@@ -32,6 +32,7 @@ name and icon (`scripts/lab-icon.swift` adds an orange LAB band).
 | Resource | Lab behaviour | Where |
 |---|---|---|
 | Global hotkeys (⌥Space, ⇧⌥Space, ⇧⌥0–9) | never registered | `GlobalHotkey.init` |
+| The launcher's hotkeys | registered (`allowInLab`): the Lab stores its own, and opens on ⌃⌥Space where the daily driver uses ⌘Space | `LauncherController`, `LauncherHotkeys.defaultLauncher` |
 | Phone link (one listener per Mac; the daily driver owns it) | never listens | `PhoneLinkHub.start` |
 | Browser native-host manifests | never installed or rewritten | `BrowserExtensionInstaller` |
 | Security auto-fix agents (they open PRs) | queue never pumps (manual Fix still works) | `SecurityEngine.pumpAutoFix` |

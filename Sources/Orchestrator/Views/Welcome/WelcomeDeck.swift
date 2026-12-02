@@ -43,9 +43,9 @@ enum WelcomeSlide: Hashable, Identifiable {
 }
 
 enum WelcomeDeck {
-    /// The tour's order: the tabs as the dock shows them, then the two voice features.
+    /// The tour's order: the tabs as the dock shows them, then the launcher and the two voice features.
     static let features: [AppFeature] = [.projects, .assistant, .notes, .pullRequests, .security, .passwords,
-                                         .servers, .audio, .weather, .wallpaper, .dictation, .narration]
+                                         .servers, .audio, .weather, .wallpaper, .launcher, .dictation, .narration]
 
     /// Every slide for the features as they are now. A feature that is off
     /// keeps only its first page (the one with the switch), so it can be
@@ -129,6 +129,11 @@ enum WelcomeDeck {
             return [
                 WelcomePage("A wallpaper that moves", "Particle flows, nebulae, Lenia creatures or a sea floor on every desktop, drawn by a helper that slows down when windows cover it. It stays off until you switch it on in its tab.",
                             image: "wallpaper"),
+            ]
+        case .launcher:
+            return [
+                WelcomePage("One key for apps, files and windows", "Press ⌘Space in any app: open an app or a file, type a calculation, or snap the front window to a half, a third or a corner. Each layout can have its own hotkey.",
+                            image: "launcher"),
             ]
         case .dictation:
             return [
