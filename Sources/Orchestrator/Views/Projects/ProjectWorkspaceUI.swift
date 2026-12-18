@@ -3,13 +3,11 @@ import SwiftUI
 /// One project's in-memory view state: everything the sidebar and content
 /// pane share that isn't worth persisting. Owned by `AppState` (one per
 /// project, for the app's lifetime), so switching projects and back keeps
-/// the Library shelf, file trees and info-pane tab as they were.
+/// file trees and info-pane tab as they were.
 /// What must survive relaunch (selection, worktree scope, the split) lives
 /// on `RootProject.navigation` instead.
 @MainActor
 final class ProjectWorkspaceUI: ObservableObject {
-    /// The sidebar's Library shelf.
-    @Published var libraryExpanded = true
     @Published var infoMode: InfoMode = .channel
     /// Focused run session in the info pane; nil until one is clicked.
     @Published var focusedRunID: UUID?
@@ -19,7 +17,7 @@ final class ProjectWorkspaceUI: ObservableObject {
     @Published var scratchOpen = false
     /// Toast text for a one-shot action, shown over the content pane.
     @Published var lastAction: String?
-    /// Project ▸ Library ▸ Security: Findings | Dependencies, the selected
+    /// The Security tool window: Findings | Dependencies, the selected
     /// finding and the one whose field report is expanded.
     @Published var securityMode: ProjectSecurityMode = .findings
     @Published var selectedSecurityFindingID: String?

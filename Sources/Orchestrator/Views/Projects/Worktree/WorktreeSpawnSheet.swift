@@ -123,7 +123,7 @@ struct WorktreeSpawnSheet: View {
             }
 
             if engine == .claude {
-                ClaudeLaunchOptionsControls(options: $launchOptions.options)
+                ClaudeLaunchOptionsControls(options: $launchOptions.options, model: model)
                     .controlSize(.small)
             }
 

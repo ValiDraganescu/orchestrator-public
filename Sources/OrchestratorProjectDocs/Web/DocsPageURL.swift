@@ -45,8 +45,6 @@ public struct DocsLink: Equatable, Sendable {
         case feature(id: String, file: String)
         /// A knowledge document; nil for the folder or its `INDEX.md`.
         case knowledge(slug: String?)
-        /// A file of `issues/` (`tasks.md`, `tasks-archive.md`, `resolved-issues.md`…).
-        case issues(file: String)
         /// Anything else: `project.md`, a served folder, a file outside the docs.
         case other
     }
@@ -83,8 +81,6 @@ public struct DocsLink: Equatable, Sendable {
                 return parts.count <= 2 ? .knowledge(slug: nil) : .other
             }
             return .knowledge(slug: String(parts[1].dropLast(3)))
-        case "issues":
-            return .issues(file: parts.dropFirst().joined(separator: "/"))
         default:
             return .other
         }

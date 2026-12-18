@@ -16,6 +16,7 @@ public enum ProcessTree {
         let pid: pid_t
         let ppid: pid_t
         let pgid: pid_t
+        var isZombie = false
     }
 
     /// SIGTERM the tree under `root` now, SIGKILL what is left of it after
@@ -53,6 +54,29 @@ public enum ProcessTree {
         return (groups, pids)
     }
 
+    /// Every live process in the trees under `roots`, the roots included.
+    /// Read it BEFORE terminating them: orphans lose their parent link.
+    public static func pids(under roots: [pid_t]) -> Set<pid_t> {
+        let table = snapshot()
+        return roots.filter { $0 > 1 }.reduce(into: Set<pid_t>()) { all, root in
+            all.insert(root)
+            all.formUnion(targets(root: root, table: table, ownGroup: getpgrp()).pids)
+        }
+    }
+
+    /// Wait until every one of `pids` has exited (a zombie has), at most
+    /// `timeout`: `terminate`'s SIGKILL lands after 0.75s. False when some
+    /// are still running.
+    @discardableResult
+    public static func waitForExit(of pids: Set<pid_t>, timeout: TimeInterval = 3) async -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while snapshot().contains(where: { !$0.isZombie && pids.contains($0.pid) }) {
+            guard Date() < deadline else { return false }
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        return true
+    }
+
     private static func send(_ signal: Int32, to targets: (groups: [pid_t], pids: [pid_t])) {
         for group in targets.groups { _ = kill(-group, signal) }
         for pid in targets.pids { _ = kill(pid, signal) }
@@ -69,7 +93,8 @@ public enum ProcessTree {
         var procs = [kinfo_proc](repeating: kinfo_proc(), count: count)
         guard sysctl(&mib, 4, &procs, &size, nil, 0) == 0 else { return [] }
         return procs.prefix(size / MemoryLayout<kinfo_proc>.stride).map {
-            Entry(pid: $0.kp_proc.p_pid, ppid: $0.kp_eproc.e_ppid, pgid: $0.kp_eproc.e_pgid)
+            Entry(pid: $0.kp_proc.p_pid, ppid: $0.kp_eproc.e_ppid, pgid: $0.kp_eproc.e_pgid,
+                  isZombie: Int32($0.kp_proc.p_stat) == SZOMB)
         }
     }
 }

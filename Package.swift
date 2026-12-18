@@ -80,7 +80,7 @@ let package = Package(
         .package(url: "https://github.com/tree-sitter-grammars/tree-sitter-markdown", exact: "0.5.3"),
         .package(url: "https://github.com/camdencheek/tree-sitter-dockerfile", exact: "0.2.0"),
         .package(url: "https://github.com/DerekStride/tree-sitter-sql", revision: "39fdb006403747241244326e8af3b3e96b85381c"),
-        // Library ▸ Databases speaks the Postgres wire protocol itself
+        // The Databases tool window speaks the Postgres wire protocol itself
         // (simple query: text results, multi-statement scripts, notices,
         // cancel) on SwiftNIO; TLS after Postgres's SSLRequest is NIOSSL.
         .package(url: "https://github.com/apple/swift-nio.git", from: "2.80.0"),
@@ -126,6 +126,7 @@ let package = Package(
                 .copy("Resources/work-work.mp3"),
                 .copy("Resources/localhost-subdomains"),
                 .copy("Resources/default-skills"),
+                .copy("Resources/video-workspace"),
                 .copy("Resources/default-subagents"),
             ],
             swiftSettings: swiftSettings
@@ -241,6 +242,18 @@ let package = Package(
             resources: [.copy("Resources/Paintings")],
             swiftSettings: swiftSettings
         ),
+        // The Video tab's engine: edit.json, the layered scene, the compositor
+        // that draws it, the player's item, stills and the final file. Shared
+        // by the app (the player) and `orc video` (the agent's renders).
+        .target(
+            name: "OrchestratorVideo",
+            dependencies: [],
+            path: "Sources/OrchestratorVideo",
+            exclude: agentDocs(in: "Sources/OrchestratorVideo"),
+            // The transitions' Metal kernels, made by scripts/build-video-kernels.sh.
+            resources: [.copy("Resources/VideoKernels.metallib"), .copy("Resources/VideoTransitions.txt")],
+            swiftSettings: swiftSettings
+        ),
         .executableTarget(
             name: "Orchestrator",
             dependencies: [
@@ -254,8 +267,10 @@ let package = Package(
                 "OrchestratorDatabases",
                 "OrchestratorProjectDocs",
                 "OrchestratorWeather",
+                "OrchestratorVideo",
                 "OrchestratorSyntax",
                 "OrchestratorCodeIntel",
+                "OrchestratorTailnet",
                 "CArgon2",
                 .product(name: "CryptoSwift", package: "CryptoSwift"),
                 .product(name: "FluidAudio", package: "FluidAudio"),
@@ -263,6 +278,34 @@ let package = Package(
             path: "Sources/Orchestrator",
             exclude: agentDocs(in: "Sources/Orchestrator"),
             swiftSettings: swiftSettings
+        ),
+        // Tailscale's embeddable C library (Go tsnet), built into a static
+        // xcframework by `scripts/build-libtailscale.sh` (git-ignored; `make
+        // build` / `app` run the script first). Only OrchestratorTailnet links
+        // it, and only the app links that: `orc`, which every hook runs,
+        // never loads the Go runtime.
+        .binaryTarget(
+            name: "CTailscale",
+            path: "Vendor/libtailscale/CTailscale.xcframework"
+        ),
+        // The phone link's route away from home: an embedded Tailscale node
+        // (Sources/OrchestratorTailnet/CLAUDE.md). TailnetNode and TailnetPipe
+        // are shared with the iPhone app by file path.
+        .target(
+            name: "OrchestratorTailnet",
+            dependencies: [
+                "CTailscale",
+                "OrchestratorCore",
+                "OrchestratorShared",
+            ],
+            path: "Sources/OrchestratorTailnet",
+            exclude: agentDocs(in: "Sources/OrchestratorTailnet"),
+            swiftSettings: swiftSettings,
+            linkerSettings: [
+                .linkedLibrary("resolv"),
+                .linkedFramework("CoreFoundation"),
+                .linkedFramework("Security"),
+            ]
         ),
         .executableTarget(
             name: "DesignLab",
@@ -290,7 +333,10 @@ let package = Package(
             name: "orc",
             dependencies: [
                 "OrchestratorShared",
+                "OrchestratorVideo",
                 .product(name: "MCP", package: "swift-sdk"),
+                // `orc video words`: Parakeet for the video agent's tools.
+                .product(name: "FluidAudio", package: "FluidAudio"),
             ],
             path: "Sources/orc",
             exclude: agentDocs(in: "Sources/orc"),

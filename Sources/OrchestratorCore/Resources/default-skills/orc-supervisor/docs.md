@@ -1,6 +1,6 @@
-# The feature folder and the Library
+# The feature folder and the Features tool window
 
-Each feature's shared memory is its folder, `<docs>/features/<feature>/` (`<docs>` is `docs_info` → `path`). The Orchestrator app shows every folder in Library ▸ Features: features in a list, the selected feature's tabs beside it. It reads the files as they are on disk, so the user watches the feature as you write it. There is nothing to start and nothing to commit: edit the files in place, and the app commits them.
+Each feature's shared memory is its folder, `<docs>/features/<feature>/` (`<docs>` is `docs_info` → `path`). The Orchestrator app shows every folder in the Features tool window: features in a list, the selected feature's tabs beside it. It reads the files as they are on disk, so the user watches the feature as you write it. There is nothing to start and nothing to commit: edit the files in place, and the app commits them.
 
 ## Start a feature
 
@@ -19,7 +19,7 @@ Each feature's shared memory is its folder, `<docs>/features/<feature>/` (`<docs
 
 Every other `.md` file in the folder (`spike.md`, `qa-report.md`, `edge-cases.md`) shows as an extra tab after these. A feature has no `contract.md` and no `tasks.md` (SKILL.md → "Build what the feature needs, nothing more"); an older folder that has them shows them as tabs, and they are not kept up. Screenshots live in `shots/`. `comments.json` belongs to the app: never edit it.
 
-Pointers: tell the user where to look as "Library ▸ Features ▸ <feature> ▸ <tab>", plus the heading's ID (`D4`, `csv-timeout`). A heading that starts with `<ID>: ` anchors at the ID in lower case (`## D4: …` → `d4`), so renaming a title keeps its links. Relative links between the folder's `.md` files open the right tab.
+Pointers: tell the user where to look as "the Features tool window ▸ <feature> ▸ <tab>", plus the heading's ID (`D4`, `csv-timeout`). A heading that starts with `<ID>: ` anchors at the ID in lower case (`## D4: …` → `d4`), so renaming a title keeps its links. Relative links between the folder's `.md` files open the right tab.
 
 ## Status
 
@@ -80,12 +80,12 @@ Any thread about UI carries before and after screenshots, and any thread about a
 
 ## The user's feedback
 
-The user steers in chat or with **comments** in the Library: they click any heading, paragraph, table row or element of a design screen, and type.
+The user steers in chat or with **comments** in the Features tool window: they click any heading, paragraph, table row or element of a design screen, and type.
 
 - After `docs_feature_claim`, each new comment reaches you as a channel `task` message, at every step. The claim returns the comments still open; `docs_comments { feature, open_only: true }` lists them again with what they point at.
 - For each piece of feedback, whatever the channel: act on it (a question gets an answer; an overrule becomes a new decision and, when code must change, the change), then record it as a thread message with role `user` in their words, followed by your answer. When work is still running, the thread stays Open and you add the outcome later.
 - Answer a comment where the user left it: `docs_comment_reply { feature, id, text, resolve: true }`, the text being one line and where to look. Leave `resolve` out while work is still running.
-- In chat, answer in one line plus the place (Library ▸ Features ▸ <feature> ▸ Resolved issues, `<id>`).
+- In chat, answer in one line plus the place (the Features tool window ▸ <feature> ▸ Resolved issues, `<id>`).
 
 ## Sample data
 
@@ -102,7 +102,7 @@ The user steers in chat or with **comments** in the Library: they click any head
 
 Two kinds of page, two ways to shoot them:
 
-- **A docs page** (a design screen, `how-it-works.html`, any `.md` in the docs folder): `docs_page_shot { path, width?, theme?, full_page?, output? }`. `path` is relative to `<docs>` (`features/<feature>/design/01-settings-profile.html`). The app draws the page as the Library shows it, with the tokens and `page.css`, and returns the picture; nothing appears on the user's screen. `width` defaults to 1440 (320 to 2560), `theme` is `light` or `dark`, `full_page: false` gives the first screen only. A feature's page is saved to `<docs>/features/<feature>/shots/<page>-<width>-<theme>.png`; name another file with `output` (`features/<feature>/shots/before-<screen>.png`).
+- **A docs page** (a design screen, `how-it-works.html`, any `.md` in the docs folder): `docs_page_shot { path, width?, theme?, full_page?, output? }`. `path` is relative to `<docs>` (`features/<feature>/design/01-settings-profile.html`). The app draws the page as the Features tool window shows it, with the tokens and `page.css`, and returns the picture; nothing appears on the user's screen. `width` defaults to 1440 (320 to 2560), `theme` is `light` or `dark`, `full_page: false` gives the first screen only. A feature's page is saved to `<docs>/features/<feature>/shots/<page>-<width>-<theme>.png`; name another file with `output` (`features/<feature>/shots/before-<screen>.png`).
 - **A product screen** (the real product): the way `project.md` → Screens says, saved to the same `shots/` folder. `docs_page_shot` draws docs pages only.
 
 The screenshot pass of a docs page is one call per size and theme in `project.md` → Screens (1440, 1280 and 390 px, each in light and dark, when it names none). Look at every picture it returns.

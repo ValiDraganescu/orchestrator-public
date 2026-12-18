@@ -17,7 +17,7 @@ extension DatabaseControlHandlers {
     static func connectionAdd(_ req: Request, _ ctx: CommandContext, store: DatabaseExplorerStore, hooks: DatabaseHandlerHooks) async throws -> AnyCodable? {
         let args = req.args ?? [:]
         if let key = args.keys.first(where: { secretKeys.contains($0.lowercased()) }) {
-            throw CommandError("`\(key)` refused: agents never pass credentials. Leave authentication out; the operator sets it up in Library ▸ Databases.")
+            throw CommandError("`\(key)` refused: agents never pass credentials. Leave authentication out; the operator sets it up in the Databases tool window.")
         }
         let projectID = try targetProject(args, ctx, hooks: hooks)
         let name = try required(args, "name")
@@ -46,7 +46,7 @@ extension DatabaseControlHandlers {
         store.save(conn)
         var out = connectionDict(conn, store: store)
         out["project"] = store.projectName(projectID) ?? projectID.uuidString
-        out["message"] = "Added \(conn.name) to Library ▸ Databases. It waits for the operator to set up its authentication (where the password comes from); every db_* call on it is refused until then. Tell the operator it is there."
+        out["message"] = "Added \(conn.name) to the Databases tool window. It waits for the operator to set up its authentication (where the password comes from); every db_* call on it is refused until then. Tell the operator it is there."
         return AnyCodable(out)
     }
 

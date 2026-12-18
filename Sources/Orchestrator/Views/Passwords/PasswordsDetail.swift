@@ -32,12 +32,18 @@ struct PasswordsDetail: View {
             }
         }
         .sheet(item: $pwSelection.entryEditTarget) { target in
-            EntryEditSheet(entry: target.entry, isNew: target.isNew)
-                .environmentObject(passwordVM)
+            EntryEditSheet(entry: target.entry, isNew: target.isNew, duplicateOf: target.duplicateOf) { id in
+                if target.duplicateOf != nil { pwSelection.selectedEntryID = id }
+            }
+            .environmentObject(passwordVM)
         }
         .sheet(isPresented: $pwSelection.showCSVImport) {
             CSVImportView(viewModel: passwordVM)
                 .frame(minWidth: 480, minHeight: 360)
+        }
+        .sheet(isPresented: $pwSelection.showVaultEncryption) {
+            VaultEncryptionSheet()
+                .environmentObject(passwordVM)
         }
         .task {
             // Probe the phone link once per appearance if we don't already
@@ -221,6 +227,11 @@ struct PasswordsDetail: View {
                 } label: {
                     Label("Import CSV\u{2026}", systemImage: "square.and.arrow.down")
                 }
+                Button {
+                    pwSelection.showVaultEncryption = true
+                } label: {
+                    Label("Vault Encryption\u{2026}", systemImage: "lock.shield")
+                }
                 Divider()
                 Button(role: .destructive) {
                     passwordVM.lock()
@@ -308,11 +319,13 @@ struct PasswordsDetail: View {
         if let id = pwSelection.selectedEntryID, let real = passwordVM.allEntries.first(where: { $0.id == id }) {
             // Rebuilt when the entry is saved: `PasswordEntry ==` compares
             // ids only, so an edit (a new entry's first save) left the old
-            // title and fields on screen until it was picked again.
+            // title and fields on screen until it was picked again. The
+            // vault's key id rebuilds it after a key change, which re-seals
+            // every field without touching `modifiedAt`.
             let viewed = pwSelection.viewedAttachments[real.id].flatMap { id in real.attachments.first { $0.id == id } }
             HStack(spacing: 0) {
                 PasswordsLiveEntryDetail(entry: real)
-                    .id("\(real.id)|\(real.modifiedAt.timeIntervalSince1970)")
+                    .id("\(real.id)|\(real.modifiedAt.timeIntervalSince1970)|\(passwordVM.vaultKeyID)")
                     .frame(minWidth: 0, maxWidth: viewed == nil ? .infinity : 560)
                 if let viewed {
                     // The attachment's viewer fills the room beside the

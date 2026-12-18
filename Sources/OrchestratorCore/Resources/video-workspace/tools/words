@@ -1,0 +1,26 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["numpy", "pillow"]
+# ///
+"""What was said and when, with every pause: words FILE [--track N] [--from S] [--to S] [--each]
+
+--each prints every word with its own start and end. Times are seconds in FILE."""
+import argparse, lib
+p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+p.add_argument("file"); p.add_argument("--track", type=int, default=0); p.add_argument("--each", action="store_true")
+p.add_argument("--from", dest="a", type=float, default=0); p.add_argument("--to", dest="b", type=float, default=1e9)
+p.add_argument("--pause", type=float, default=0.5, help="shortest pause to show (default 0.5 s)")
+o = p.parse_args()
+ws = [w for w in lib.words(o.file, o.track) if o.a <= w["start"] <= o.b]
+if not ws: lib.die("no speech found here")
+if o.each:
+    for w in ws: print(f"{w['start']:8.2f} {w['end']:8.2f}  {w['word']}")
+else:
+    line = [ws[0]]
+    for prev, w in zip(ws, ws[1:] + [None]):
+        gap = w["start"] - prev["end"] if w else 0
+        if w is None or gap >= o.pause:
+            print(f"{line[0]['start']:8.2f} - {prev['end']:7.2f}  {' '.join(x['word'] for x in line)}")
+            if w: print(f"{'':20}… {gap:.1f} s pause"); line = []
+        if w: line.append(w)

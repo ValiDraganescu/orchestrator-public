@@ -3,11 +3,9 @@ import OrchestratorCore
 import OrchestratorUI
 
 /// Popover anchored to the **Branch bar**'s gear icon (PRD_26 TASK_6).
-/// Hosts the migrated `DefaultBranchPickerSection` — the
-/// Orchestrator-default branch the kanban play-button forks new
-/// worktrees from. No other content in TASK_6; TASK_7 layers the
-/// pin-guard refusal on top, and TASK_8 removes the matching
-/// info-pane Settings tab.
+/// Hosts `DefaultBranchPickerSection` (the Orchestrator-default branch
+/// new worktrees fork from) and `WorkerIntegrationSection` (what a
+/// manager agent does with an accepted worker's branch).
 ///
 /// The picker writes `root.defaultBranch` immediately on selection —
 /// no commit/cancel buttons. Click-outside dismissal is provided by
@@ -21,6 +19,8 @@ struct ProjectSettingsPopover: View {
         VStack(alignment: .leading, spacing: 0) {
             DefaultBranchPickerSection(root: root, store: store)
                 .padding(10)
+            WorkerIntegrationSection(root: root, store: store)
+                .padding([.horizontal, .bottom], 10)
         }
         .frame(width: 320)
     }

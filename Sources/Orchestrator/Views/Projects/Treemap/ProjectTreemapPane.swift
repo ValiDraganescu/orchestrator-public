@@ -14,6 +14,7 @@ import SwiftUI
 struct ProjectTreemapPane: View {
     @ObservedObject var root: RootProject
     @EnvironmentObject private var state: AppState
+    @EnvironmentObject private var store: TerminalStore
 
     /// Resolved in `.onAppear` / `.onChange(of: root.id)` — see the note
     /// above. Never assigned from `body`.
@@ -28,6 +29,13 @@ struct ProjectTreemapPane: View {
     @State private var toast: String?
 
     var body: some View {
+        // The ribbon stays at the right while the treemap shows (its
+        // Treemap icon selected; `ProjectContentPane.withRibbon`), so it is
+        // turned off where it was turned on.
+        pane
+    }
+
+    private var pane: some View {
         VStack(spacing: 0) {
             header
             ZStack(alignment: .bottomTrailing) {
@@ -132,8 +140,8 @@ struct ProjectTreemapPane: View {
             .buttonStyle(.borderless)
             .keyboardShortcut("r", modifiers: .command)
             .help("Rescan the project (\u{2318}R)")
-            // The treemap toggle (\u{2325}\u{2318}T) is `SessionTabsBar`'s, always
-            // over this pane.
+            // The treemap toggle (\u{2325}\u{2318}T) is the ribbon's, at the
+            // pane's right; the shortcut is View ▸ Treemap.
         }
         .padding(.horizontal, AppShellTokens.paddingL)
         .padding(.vertical, AppShellTokens.paddingS)
@@ -156,11 +164,13 @@ struct ProjectTreemapPane: View {
                     .scaledFont(.system(size: 11))
                     .foregroundStyle(AppShellTokens.secondaryInk)
                     .monospacedDigit()
+                    .lineLimit(1)
             }
         case .idle(let files, let lines):
             Text("\(files) files \u{00B7} \(TreemapLayout.formatLines(lines)) lines")
                 .scaledFont(.system(size: 11))
                 .foregroundStyle(AppShellTokens.secondaryInk)
+                .lineLimit(1)
         case .unreadable, .none:
             EmptyView()
         }

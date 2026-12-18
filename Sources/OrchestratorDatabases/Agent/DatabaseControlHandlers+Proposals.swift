@@ -33,7 +33,7 @@ extension DatabaseControlHandlers {
             "id": item.id.uuidString,
             "project": store.projectName(projectID) ?? projectID.uuidString,
             "is_write": item.isWrite,
-            "message": "Filed in the project's Inbox (Library ▸ Databases). Nothing ran: the operator reads it and runs it by hand, keeps it as a saved query, or discards it.",
+            "message": "Filed in the project's Inbox (the Databases tool window). Nothing ran: the operator reads it and runs it by hand, keeps it as a saved query, or discards it.",
         ]
         if let conn { out["connection"] = conn.name }
         return AnyCodable(out)

@@ -163,7 +163,7 @@ struct ProjectTreePageRow: View {
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
-                            .help("Open \(feature.title) in Library ▸ Features")
+                            .help("Open \(feature.title) in the Features tool window")
                         }
                     }
                 }
@@ -213,7 +213,7 @@ private struct ProjectTreePath: View {
     }
 }
 
-/// A feature whose docs mention the page: a click opens it in Library ▸ Features.
+/// A feature whose docs mention the page: a click opens it in the Features tool window.
 private struct ProjectTreeFeatureChip: View {
     let feature: ProjectTreeFeature
     let open: () -> Void

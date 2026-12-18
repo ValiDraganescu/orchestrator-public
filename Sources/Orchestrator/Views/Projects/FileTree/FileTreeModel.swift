@@ -70,7 +70,9 @@ final class FileTreeModel: ObservableObject {
     /// run loop) or from `body`.
     @Published private(set) var ignored: Set<String> = []
     /// Live while a tree view shows this model: re-lists every loaded
-    /// folder whose entries change on disk (an agent writing files).
+    /// folder whose entries change on disk (an agent writing files). Never
+    /// inside a git-ignored folder (`CheckoutWatcher`): those come up to
+    /// date when expanded again or with Reload from Disk.
     private var watcher: DirectoryEventStream?
 
     init(rootPath: String, trash: FileTrash = FileTrash()) {
@@ -242,6 +244,16 @@ final class FileTreeModel: ObservableObject {
 
     func stopWatching() {
         watcher = nil
+    }
+
+    /// Reload from Disk: re-lists `folder` and every loaded folder under it
+    /// (their ignored marks with them). How a git-ignored folder, which the
+    /// watcher never sees inside, comes up to date while it stays open.
+    func reloadFromDisk(_ folder: String) {
+        let prefix = folder + "/"
+        let loaded = children.keys.filter { $0 == folder || $0.hasPrefix(prefix) }.sorted()
+        if loaded.isEmpty { loadChildren(of: folder) }
+        for path in loaded { loadChildren(of: path) }
     }
 
     /// Lazily load + cache the directory listing at `path`. Re-reads

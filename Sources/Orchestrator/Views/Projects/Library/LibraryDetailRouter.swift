@@ -38,9 +38,6 @@ struct LibraryDetailRouter: View {
                 .environment(\.openDocsFile, DocsFileOpener(open: openFile))
                 .environment(\.knowledgeUsage, ProjectDocsWiring.usage)
                 .environment(\.homeworkReads, ProjectDocsWiring.reads)
-        case .issues:
-            ProjectDocsGate(project: root, page: .issues, onShow: show) { IssuesPage(project: root, docs: $0) }
-                .environment(\.openDocsFile, DocsFileOpener(open: openFile))
         case .projectTree:
             ProjectDocsGate(project: root, page: .tree, onShow: show) { ProjectTreePage(project: root, docs: $0) }
                 .environment(\.openDocsFile, DocsFileOpener(open: openFile))

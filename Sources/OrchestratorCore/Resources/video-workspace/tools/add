@@ -1,0 +1,50 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["numpy", "pillow"]
+# ///
+"""Bring files into a video's folder: add PROJECT FILE… [--key K]
+
+Copies each file into projects/<name>/media/ as an APFS clone (instant, takes no space until one copy changes; the
+original is never touched), so everything a video uses is in its folder and shows in the Video tab's Files. A
+recording (a file with moving pictures) is added to `sources` with a relative path, under
+the next free key (a, b, c…) or --key. Pictures and music are only copied: use them in layers as media/NAME.
+Records each in credits.json as the user's own. Prints what it did. Makes the project (folder and a minimal edit.json) when it doesn't exist yet."""
+import argparse, json, shutil, string, subprocess, lib
+from pathlib import Path
+p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+p.add_argument("project"); p.add_argument("files", nargs="+"); p.add_argument("--key")
+o = p.parse_args()
+d = Path(o.project) if (Path(o.project) / "edit.json").exists() else lib.PROJECTS / o.project
+media = d / "media"; media.mkdir(parents=True, exist_ok=True)
+f = d / "edit.json"
+edit = json.loads(f.read_text()) if f.exists() else {"title": d.name, "size": None, "fps": 60, "mic": 0, "sources": {}, "clips": []}
+changed = False
+for name in o.files:
+    src = Path(name).expanduser().resolve()
+    if not src.is_file(): lib.die(f"no file at {src}")
+    dest = media / src.name
+    if dest.exists() and dest.stat().st_size == src.stat().st_size:
+        print(f"already there: {dest.relative_to(d)}")
+    else:
+        if dest.exists(): dest = media / f"{src.stem}-{len(list(media.iterdir()))}{src.suffix}"
+        # -c: clonefile on APFS; plain copy elsewhere.
+        if subprocess.run(["cp", "-c", "-p", str(src), str(dest)]).returncode: shutil.copy2(src, dest)
+        print(f"copied: {src} -> {dest.relative_to(d)}")
+    lib.record_credit(d, dest.relative_to(d), {"source": "yours", "original": str(src)})   # where it came from: credits.json
+    streams = [s for s in lib.probe(dest)["streams"] if s["codec_type"] in ("video", "audio")]
+    still = all(s["codec_type"] == "video" and s.get("nb_frames") in (None, "1") and float(s.get("duration", 0) or 0) == 0 for s in streams)
+    if not streams or still or not any(s["codec_type"] == "video" for s in streams): continue   # a picture or a sound: by path in a layer
+    rel = str(dest.relative_to(d))
+    if rel in edit["sources"].values(): continue
+    for k, v in edit["sources"].items():                     # the same recording, still at its old place: point at the copy
+        if Path(v).expanduser().resolve() == src: edit["sources"][k] = rel; print(f"source {k} now {rel}"); changed = True; break
+    else:
+        key = o.key or next(c for c in string.ascii_lowercase if c not in edit["sources"])
+        edit["sources"][key] = rel; changed = True; print(f"source {key}: {rel}")
+        if not edit.get("size"):
+            v = next((s for s in streams if s["codec_type"] == "video"), None)
+            if v: edit["size"] = [v["width"], v["height"]]
+if changed or not f.exists():
+    if not edit.get("size"): edit["size"] = [1920, 1080]
+    f.write_text(json.dumps(edit, indent=2, ensure_ascii=False) + "\n")

@@ -80,20 +80,35 @@ public struct DocsPageShotPlan: Equatable, Sendable {
         let theme = (theme ?? "light").lowercased()
         guard theme == "light" || theme == "dark" else { throw DocsPageShotError.badTheme(theme) }
 
-        // The page server decides what is a page of the docs: the same allow-list the Library uses.
-        let target = parts.reduce(docs) { $0.appendingPathComponent($1) }
-        guard DocsPageResolver.isInside(DocsPageResolver.canonical(target), DocsPageResolver.canonical(docs)),
-              let url = DocsPageURL.url(projectID: projectID, mainCheckout: mainCheckout, file: target) else {
-            throw DocsPageShotError.badPath(path)
-        }
         let roots = DocsPageRoots()
         roots.set(DocsPageRoot(mainCheckout: mainCheckout, docs: docs), for: projectID)
-        guard let file = roots.file(for: url) else { throw DocsPageShotError.missing(relative) }
+        let url: URL
+        let file: URL
+        if parts.count >= 3, parts[0] == ArtifactCatalog.folderName, ArtifactCatalog.isValidSlug(parts[1]), !isMarkdown {
+            // An artifact's page: loaded through its own server, with `window.orc` and its data.
+            guard let artifactURL = ArtifactURL.url(projectID: projectID, slug: parts[1], path: parts.dropFirst(2).joined(separator: "/")) else {
+                throw DocsPageShotError.badPath(path)
+            }
+            guard case .success(let served) = ArtifactScheme.file(for: artifactURL, roots: roots) else { throw DocsPageShotError.missing(relative) }
+            (url, file) = (artifactURL, served)
+        } else {
+            // The page server decides what is a page of the docs: the same allow-list the docs tool windows use.
+            let target = parts.reduce(docs) { $0.appendingPathComponent($1) }
+            guard DocsPageResolver.isInside(DocsPageResolver.canonical(target), DocsPageResolver.canonical(docs)),
+                  let docsURL = DocsPageURL.url(projectID: projectID, mainCheckout: mainCheckout, file: target) else {
+                throw DocsPageShotError.badPath(path)
+            }
+            guard let served = roots.file(for: docsURL) else { throw DocsPageShotError.missing(relative) }
+            (url, file) = (docsURL, served)
+        }
 
         let name = "\(((relative as NSString).lastPathComponent as NSString).deletingPathExtension)-\(width)-\(theme).png"
         let destination: URL
         if let output = output?.trimmingCharacters(in: .whitespacesAndNewlines), !output.isEmpty {
             destination = try checked(output: output, docs: docs, temporary: temporary)
+        } else if parts.count >= 3, parts[0] == ArtifactCatalog.folderName, ArtifactCatalog.isValidSlug(parts[1]) {
+            destination = docs.appendingPathComponent(ArtifactCatalog.folderName).appendingPathComponent(parts[1])
+                .appendingPathComponent(ArtifactCatalog.shotsFolder).appendingPathComponent(name)
         } else if parts.count >= 3, parts[0] == "features", FeatureCatalog.isValidID(parts[1]) {
             destination = docs.appendingPathComponent("features").appendingPathComponent(parts[1])
                 .appendingPathComponent("shots").appendingPathComponent(name)

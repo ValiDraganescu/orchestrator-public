@@ -170,14 +170,14 @@ public enum AgentDocsPrompt {
         var lines = [
             "# Project docs",
             "",
-            "This project's docs (feature folders, knowledge base, Issues tracker) live in ONE folder, shared by every checkout and worktree:",
+            "This project's docs (feature folders, knowledge base) live in ONE folder, shared by every checkout and worktree:",
             "",
             "    \(docsFolder)",
             "",
             "- Read and edit the docs only there, by absolute path, with your ordinary file tools. A copy of these files inside your worktree (an old `docs/features`, `docs/knowledge`, `docs/issues`), if any, is stale: never read or edit it.",
             "- Never run git in that folder. The app commits every change to the `project-docs` branch on its own.",
-            "- Layout: `project.md` (the project's profile), `features/<feature>/`, `knowledge/<slug>.md`, `issues/`.",
-            "- `docs_info` gives the paths; `docs_feature_*`, `docs_kb_*`, `docs_issues`, `docs_comments` list, search and create; `docs_project_tree` lists the project's pages with the features that mention each; `docs_kb_usage` shows what an agent searched and opened in the knowledge base. Everything else is a plain file edit.",
+            "- Layout: `project.md` (the project's profile), `features/<feature>/`, `knowledge/<slug>.md`.",
+            "- `docs_info` gives the paths; `docs_feature_*`, `docs_kb_*`, `docs_comments` list, search and create; `docs_project_tree` lists the project's pages with the features that mention each; `docs_kb_usage` shows what an agent searched and opened in the knowledge base. Everything else is a plain file edit.",
             "- To see a docs page (a design screen, `how-it-works.html`, a `.md`), call `docs_page_shot`: your own browser shows it unstyled.",
             "- Before working on an area, read the knowledge base documents about it (`docs_kb_search`, `docs_kb_show`).",
         ]

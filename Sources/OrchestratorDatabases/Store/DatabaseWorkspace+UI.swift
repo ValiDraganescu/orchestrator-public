@@ -1,7 +1,7 @@
 import Foundation
 import OrchestratorCore
 
-// View-model helpers of Library ▸ Databases: the pure logic behind the
+// View-model helpers of the Databases tool window: the pure logic behind the
 // views (tree rows, statement at the caret, URL parsing, copy / export
 // formats, local sorting), kept here so it is testable without the app.
 

@@ -1,4 +1,4 @@
-# Library ▸ Databases: the UI
+# The Databases tool window: the UI
 
 The views of the per-project Postgres explorer. The rules (writes always ask, prod agents only read, what the UI leaves to the DB agent) and the store API are in `Sources/OrchestratorDatabases/CLAUDE.md`. Design: https://claude.ai/artifact/VFSbXCwrKRi2htePF6DwzZ (screens 1–6).
 

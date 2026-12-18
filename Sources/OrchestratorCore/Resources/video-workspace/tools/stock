@@ -1,0 +1,437 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["pillow"]
+# ///
+"""Find free stock pictures, videos and sounds, and bring the chosen ones into a video with their credit.
+
+  stock search picture|video|sound WORDS… [--from pexels,pixabay,coverr,openverse] [--shape wide|tall|square]
+               [--count 12] [--min-width 1600] [--effect | --music] [--no-credit]
+  stock get PROJECT REF… [--size hd|fhd|4k|original] [--as NAME]
+  stock note PROJECT FILE WHAT   record where a file you made yourself came from
+  stock credits PROJECT          the credits the video needs (render writes them beside the file)
+  stock propose PROJECT REF… [--note TEXT]   show these to the user as cards in the Video tab, to pick from
+
+search prints numbered results with their REF (source:kind:id) and writes cache/stock/<search>/: sheet.jpg (pictures
+and videos, numbered; open it with the Read tool, the user opens it in the Video tab's Files) and, for sounds, each
+sound's file to play. Propose what fits (propose: cards in the Video tab; the user's pick comes back as a message, "Use
+proposal 2 (pexels:photo:123 …)") and wait for the user's yes before get, unless they said to choose.
+get takes REFs or numbers of the last search, downloads into projects/<name>/media/ and records the source, author,
+licence and credit in projects/<name>/credits.json.
+
+Libraries: Pexels (photos, videos), Pixabay (photos, illustrations, videos), Coverr (videos), Openverse (Creative
+Commons photos and sounds from Wikimedia, Flickr, Freesound…). Keys are the user's, from Settings → Video (asked of the
+app each time), or PEXELS_API_KEY / PIXABAY_API_KEY / COVERR_API_KEY / OPENVERSE_CLIENT_ID + _SECRET. Only licences
+that allow use in a commercial video without sharing it under the same licence: Pexels, Pixabay and Coverr's own,
+CC0, public domain, and CC BY (credit required; --no-credit leaves those out). Results are kept 24 hours (Pixabay's
+rule) and never searched in bulk."""
+import argparse, hashlib, json, math, os, re, subprocess, sys, time, urllib.parse
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+import lib
+
+UA = "Orchestrator-video-tools/1.0 (macOS)"   # Wikimedia refuses the generic ones (Python-urllib: 403)
+STOCK = lib.CACHE / "stock"
+INDEX = STOCK / "index.json"          # every result seen: ref -> item, so get works on any REF
+LAST = STOCK / "last.json"            # the last search's refs, for get by number
+DAY = 24 * 3600
+LICENCES = {
+    "pexels": ("Pexels License", "https://www.pexels.com/license/"),
+    "pixabay": ("Pixabay Content License", "https://pixabay.com/service/license-summary/"),
+    "coverr": ("Coverr License", "https://coverr.co/license"),
+}
+NAMES = {"pexels": "Pexels", "pixabay": "Pixabay", "coverr": "Coverr", "openverse": "Openverse"}
+
+# ---- HTTP: macOS's own curl (uv's Python may not find the system's certificates; ffmpeg here has no https).
+
+def http(url, headers=None, data=None, out=None, limit=None):
+    """(status, body bytes or None when written to out). limit: bytes, a bigger file is refused (code 413)."""
+    args = ["curl", "-sS", "-L", "--max-time", "600" if out else "45", "-A", UA, "-w", "\n%{http_code}"]
+    if limit: args += ["--max-filesize", str(limit)]
+    for k, v in (headers or {}).items(): args += ["-H", f"{k}: {v}"]
+    if data is not None: args += ["--data", urllib.parse.urlencode(data)]
+    if out: args += ["-o", str(out)]
+    r = subprocess.run(args + [url], capture_output=True)
+    if r.returncode == 63 or b"Maximum file size exceeded" in r.stderr: return 413, None   # over --max-filesize (56 mid-transfer)
+    if r.returncode: lib.die(f"could not reach {urllib.parse.urlparse(url).netloc}: {r.stderr.decode(errors='replace').strip()}")
+    body, _, code = r.stdout.rpartition(b"\n")
+    return int(code or 0), (None if out else body)
+
+def api(source, url, headers=None, data=None):
+    code, body = http(url, headers, data)
+    if code == 429: lib.die(f"{NAMES[source]}: too many requests for now (its limit); try again later or use another library")
+    if code in (401, 403): lib.die(f"{NAMES[source]} refused the key ({code}): check it in Settings → Video")
+    if code >= 400: lib.die(f"{NAMES[source]} answered {code}: {body[:300].decode(errors='replace')}")
+    return json.loads(body)
+
+# ---- Keys: the environment first, then the app (Settings → Video, in the Keychain).
+
+_keys = None
+def keys():
+    global _keys
+    if _keys is None:
+        names = ["PEXELS_API_KEY", "PIXABAY_API_KEY", "COVERR_API_KEY", "OPENVERSE_CLIENT_ID", "OPENVERSE_CLIENT_SECRET"]
+        _keys = dict(lib.app("video_stock_keys") or {}) if not all(os.environ.get(n) for n in names) else {}
+        _keys.update({n: os.environ[n] for n in names if os.environ.get(n)})
+    return _keys
+
+def openverse_headers():
+    k = keys(); cid, secret = k.get("OPENVERSE_CLIENT_ID"), k.get("OPENVERSE_CLIENT_SECRET")
+    if not (cid and secret): return {}
+    f = STOCK / "openverse-token.json"
+    if f.exists():
+        t = json.loads(f.read_text())
+        if t.get("id") == cid and t.get("until", 0) > time.time() + 60: return {"Authorization": f"Bearer {t['token']}"}
+    code, body = http("https://api.openverse.org/v1/auth_tokens/token/", data={"client_id": cid, "client_secret": secret, "grant_type": "client_credentials"})
+    if code != 200:
+        print(f"note: Openverse refused the client ID ({code}); searching without it. Has the link Openverse emailed been confirmed?")
+        return {}
+    t = json.loads(body); STOCK.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps({"id": cid, "token": t["access_token"], "until": time.time() + t.get("expires_in", 3600)}))
+    return {"Authorization": f"Bearer {t['access_token']}"}
+
+# ---- One item, whatever the library: what get downloads and what credits.json records.
+
+def item(source, kind, id, **kw):
+    licence, licence_url = LICENCES.get(source, (None, None))
+    base = {"ref": f"{source}:{kind}:{id}", "source": source, "kind": kind, "id": str(id), "title": "", "author": "",
+            "author_url": "", "page": "", "width": None, "height": None, "duration": None, "thumb": "", "files": [],
+            "licence": licence, "licence_url": licence_url, "credit_required": False, "fetched": time.time()}
+    base.update(kw)
+    if not base.get("credit"):
+        what = {"picture": "Photo", "video": "Video", "sound": "Sound"}[kind]
+        base["credit"] = f"{what} by {base['author']} on {NAMES[source]}" + (f" ({base['page']})" if base["page"] else "") if base["author"] else f"{what} from {NAMES[source]}"
+    return base
+
+def pexels(kind, q, o, n):
+    key = keys().get("PEXELS_API_KEY")
+    if not key: return None
+    shape = {"wide": "landscape", "tall": "portrait", "square": "square"}.get(o.shape)
+    p = {"query": q, "per_page": min(80, n), **({"orientation": shape} if shape else {})}
+    if kind == "picture":
+        d = api("pexels", "https://api.pexels.com/v1/search?" + urllib.parse.urlencode(p), {"Authorization": key})
+        return [pexels_photo(x) for x in d.get("photos", [])]
+    d = api("pexels", "https://api.pexels.com/v1/videos/search?" + urllib.parse.urlencode({**p, "size": "medium"}), {"Authorization": key})
+    return [pexels_video(x) for x in d.get("videos", [])]
+
+def pexels_photo(x):
+    return item("pexels", "picture", x["id"], title=x.get("alt") or "", author=x.get("photographer", ""), author_url=x.get("photographer_url", ""),
+                page=x.get("url", ""), width=x.get("width"), height=x.get("height"), thumb=x["src"].get("medium") or x["src"].get("small"),
+                files=[{"url": x["src"]["original"], "width": x.get("width"), "height": x.get("height"), "name": "original"},
+                       {"url": x["src"]["large2x"], "width": None, "height": None, "name": "large"}])
+
+def pexels_video(x):
+    files = [{"url": f["link"], "width": f["width"], "height": f["height"]} for f in x.get("video_files", [])
+             if f.get("width") and f.get("file_type") == "video/mp4"]
+    slug = (x.get("url") or "").rstrip("/").split("/")[-1]
+    return item("pexels", "video", x["id"], title=re.sub(r"-\d+$", "", slug).replace("-", " "), author=x.get("user", {}).get("name", ""),
+                author_url=x.get("user", {}).get("url", ""), page=x.get("url", ""), width=x.get("width"), height=x.get("height"),
+                duration=x.get("duration"), thumb=x.get("image", ""), files=files)
+
+def pixabay(kind, q, o, n):
+    key = keys().get("PIXABAY_API_KEY")
+    if not key or kind == "sound": return None
+    p = {"key": key, "q": q[:100], "per_page": max(3, min(200, n)), "safesearch": "true", "min_width": o.min_width}
+    if kind == "picture":
+        shape = {"wide": "horizontal", "tall": "vertical"}.get(o.shape)
+        d = api("pixabay", "https://pixabay.com/api/?" + urllib.parse.urlencode({**p, **({"orientation": shape} if shape else {})}))
+        return [pixabay_image(x) for x in d.get("hits", [])]
+    d = api("pixabay", "https://pixabay.com/api/videos/?" + urllib.parse.urlencode(p))
+    return [pixabay_video(x) for x in d.get("hits", [])]
+
+def pixabay_user(x):
+    return f"https://pixabay.com/users/{x.get('user')}-{x.get('user_id')}/" if x.get("user") else ""
+
+def pixabay_image(x):
+    # largeImageURL is at most 1280 px; fullHDURL / imageURL only for accounts Pixabay approved.
+    best = x.get("imageURL") or x.get("fullHDURL") or x["largeImageURL"]
+    return item("pixabay", "picture", x["id"], title=x.get("tags", ""), author=x.get("user", ""), author_url=pixabay_user(x),
+                page=x.get("pageURL", ""), width=x.get("imageWidth"), height=x.get("imageHeight"), thumb=x.get("webformatURL", ""),
+                files=[{"url": best, "width": x.get("imageWidth") if best != x["largeImageURL"] else 1280, "height": None}],
+                credit=f"Image by {x.get('user')} from Pixabay ({x.get('pageURL', '')})")
+
+def pixabay_video(x):
+    v = x.get("videos", {})
+    files = [{"url": f["url"], "width": f["width"], "height": f["height"]} for f in v.values() if f.get("url")]
+    big = max(files, key=lambda f: f["width"], default={})
+    return item("pixabay", "video", x["id"], title=x.get("tags", ""), author=x.get("user", ""), author_url=pixabay_user(x),
+                page=x.get("pageURL", ""), width=big.get("width"), height=big.get("height"), duration=x.get("duration"),
+                thumb=(v.get("medium") or v.get("small") or {}).get("thumbnail", ""), files=files,
+                credit=f"Video by {x.get('user')} from Pixabay ({x.get('pageURL', '')})")
+
+def coverr(kind, q, o, n):
+    key = keys().get("COVERR_API_KEY")
+    if not key or kind != "video": return None
+    p = {"query": q, "page_size": min(n, 50), "urls": "true", **({"filter": f"is_vertical:{'true' if o.shape == 'tall' else 'false'}"} if o.shape in ("wide", "tall") else {})}
+    d = api("coverr", "https://api.coverr.co/videos?" + urllib.parse.urlencode(p), {"x-api-key": key})
+    return [coverr_video(x) for x in d.get("hits", [])]
+
+def coverr_video(x):
+    url = (x.get("urls") or {}).get("mp4_download") or (x.get("urls") or {}).get("mp4")
+    return item("coverr", "video", x["id"], title=x.get("title", ""), page=f"https://coverr.co/videos/{x['id']}", width=x.get("max_width"),
+                height=x.get("max_height"), duration=x.get("duration"), thumb=x.get("thumbnail") or x.get("poster", ""),
+                files=[{"url": url, "width": x.get("max_width"), "height": x.get("max_height")}] if url else [],
+                credit=f"“{x.get('title', 'Video')}” from Coverr (coverr.co)")
+
+def openverse(kind, q, o, n):
+    if kind == "video": return None
+    auth = openverse_headers()
+    lic = "cc0,pdm" if o.no_credit else "cc0,pdm,by"
+    p = {"q": q, "license": lic, "page_size": min(n, 20 if not auth else 50), "mature": "false"}
+    if kind == "picture":
+        shape = {"wide": "wide", "tall": "tall", "square": "square"}.get(o.shape)
+        d = api("openverse", "https://api.openverse.org/v1/images/?" + urllib.parse.urlencode({**p, **({"aspect_ratio": shape} if shape else {})}), auth)
+    else:
+        d = api("openverse", "https://api.openverse.org/v1/audio/?" + urllib.parse.urlencode(p), auth)
+    return [openverse_item(kind, x) for x in d.get("results", [])]
+
+def openverse_item(kind, x):
+    lic = x.get("license", ""); ver = x.get("license_version") or ""
+    name = {"cc0": "CC0 1.0", "pdm": "Public Domain Mark"}.get(lic, f"CC {lic.upper()} {ver}".strip())
+    dur = x.get("duration")
+    return item("openverse", kind, x["id"], title=x.get("title") or "", author=x.get("creator") or "", author_url=x.get("creator_url") or "",
+                page=x.get("foreign_landing_url") or "", width=x.get("width"), height=x.get("height"),
+                duration=dur / 1000 if dur else None, thumb=x.get("thumbnail") or "",
+                files=[{"url": x["url"], "width": x.get("width"), "height": x.get("height"), "ext": x.get("filetype")}],
+                licence=name, licence_url=x.get("license_url"), credit_required=lic == "by",
+                credit=x.get("attribution") or f"“{x.get('title')}” by {x.get('creator')}, {name}", via=x.get("source"))
+
+LIBRARIES = {"pexels": pexels, "pixabay": pixabay, "coverr": coverr, "openverse": openverse}
+
+def can_answer(source, kind):
+    """Has a key (or needs none) and has this kind of thing."""
+    k = keys()
+    return {"pexels": kind != "sound" and bool(k.get("PEXELS_API_KEY")), "pixabay": kind != "sound" and bool(k.get("PIXABAY_API_KEY")),
+            "coverr": kind == "video" and bool(k.get("COVERR_API_KEY")), "openverse": kind != "video"}[source]
+
+# ---- search
+
+def label(i, it):
+    size = f"{it['width']}×{it['height']}" if it.get("width") and it.get("height") else ""
+    dur = f"{it['duration']:.1f} s" if it.get("duration") else ""
+    lic = "" if it["source"] in LICENCES else f", {it['licence']}{' (credit required)' if it['credit_required'] else ''}"
+    by = f" by {it['author']}" if it.get("author") else ""
+    via = f" via {it['via']}" if it.get("via") else ""
+    return f"{i:>2}  {it['ref']}  {' '.join(x for x in (size, dur) if x)}  “{(it['title'] or '')[:70]}”{by} ({NAMES[it['source']]}{via}{lic})"
+
+def search(o):
+    kind = o.kind; q = " ".join(o.words)
+    chosen = [s.strip() for s in (o.sources or "pexels,pixabay,coverr,openverse").split(",") if s.strip()]
+    for s in chosen:
+        if s not in LIBRARIES: lib.die(f"unknown library {s}: {', '.join(LIBRARIES)}")
+    sig = json.dumps([kind, q.lower(), chosen, o.shape, o.count, o.min_width, o.effect, o.music, o.no_credit])
+    slug = re.sub(r"[^a-z0-9]+", "-", f"{kind} {q}".lower()).strip("-")[:48]
+    d = STOCK / f"{slug}-{hashlib.sha1(sig.encode()).hexdigest()[:6]}"
+    cached = d / "results.json"
+    if cached.exists() and time.time() - cached.stat().st_mtime < DAY:
+        results = json.loads(cached.read_text())
+    else:
+        active = [s for s in chosen if can_answer(s, kind)]
+        skipped = [NAMES[s] for s in chosen if s not in active]
+        if skipped: print(f"not searched: {', '.join(skipped)} (no key in Settings → Video, or no {kind}s there)")
+        if not active: lib.die(f"no library to search for a {kind}: add a key in Settings → Video")
+        per = math.ceil(o.count / len(active)) * 2            # more than needed: some won't fit --shape / --min-width
+        with ThreadPoolExecutor(4) as ex:
+            found = dict(zip(active, ex.map(lambda s: LIBRARIES[s](kind, q, o, per), active)))
+        lists = [[it for it in (r or []) if fits(it, o)] for r in found.values()]
+        small = sum(1 for r in found.values() for it in (r or []) if it["kind"] != "sound" and (it.get("width") or 1e9) < o.min_width and it["source"] != "pixabay")
+        if small: print(f"left out {small} under {o.min_width} px wide (--min-width)")
+        results = []
+        while len(results) < o.count and any(lists):           # take from each library in turn
+            for l in lists:
+                if l and len(results) < o.count: results.append(l.pop(0))
+        d.mkdir(parents=True, exist_ok=True); cached.write_text(json.dumps(results, ensure_ascii=False))
+    if not results: print("nothing found: other words, another --shape, or a lower --min-width"); return
+    index = json.loads(INDEX.read_text()) if INDEX.exists() else {}
+    index.update({it["ref"]: it for it in results}); INDEX.write_text(json.dumps(index, ensure_ascii=False))
+    LAST.write_text(json.dumps([it["ref"] for it in results]))
+    for i, it in enumerate(results, 1): print(label(i, it))
+    if kind == "sound": previews(d, results)
+    else: print("sheet", contact_sheet(d, results))
+
+def fits(it, o):
+    if it["kind"] != "sound" and it.get("width") and it["width"] < o.min_width and it["source"] != "pixabay": return False
+    if o.shape and it.get("width") and it.get("height") and it["kind"] != "sound":
+        r = it["width"] / it["height"]
+        if (o.shape == "wide" and r < 1.2) or (o.shape == "tall" and r > 0.85) or (o.shape == "square" and not 0.8 < r < 1.25): return False
+    if it["kind"] == "sound" and it.get("duration"):
+        if o.effect and it["duration"] > 30: return False
+        if o.music and it["duration"] < 45: return False
+    return bool(it["files"])
+
+def fetch(url, out, headers=None, limit=15_000_000):
+    if out.exists() and out.stat().st_size: return out
+    code, _ = http(url, headers, out=out, limit=limit)
+    if code >= 400 or not out.exists() or not out.stat().st_size:
+        out.unlink(missing_ok=True); return None
+    return out
+
+def thumb_urls(it):
+    """Where a small picture of it may be: the library's thumbnail, then (Openverse's fails for many Wikimedia and
+    Flickr pictures) the provider's own small size, then the file itself when it is a picture."""
+    urls = [it["thumb"]] if it.get("thumb") else []
+    full = (it["files"] or [{}])[0].get("url", "")
+    m = re.match(r"https://upload\.wikimedia\.org/wikipedia/commons/(\w/\w\w)/([^/]+)$", full)
+    if m:   # Wikimedia makes only its standard widths (500 does, 640 doesn't)
+        urls.append(f"https://upload.wikimedia.org/wikipedia/commons/thumb/{m[1]}/{m[2]}/500px-{m[2]}" + (".png" if m[2].lower().endswith(".svg") else ""))
+    if re.search(r"staticflickr\.com/.+_[a-z]\.jpg$", full): urls.append(re.sub(r"_[a-z]\.jpg$", "_n.jpg", full))
+    if it["kind"] == "picture" and full: urls.append(full)
+    return urls
+
+def contact_sheet(d, results, columns=4, cell=(400, 225)):
+    """Numbered thumbnails, each fitted into the same cell, with its library and size."""
+    from PIL import Image, ImageDraw, ImageFont
+    def thumb(pair):
+        i, it = pair
+        for n, url in enumerate(thumb_urls(it)):
+            f = fetch(url, d / f"{i:02d}.thumb{n}", openverse_headers() if "openverse.org" in url else None)
+            try:
+                if f:
+                    pic = Image.open(f).convert("RGB")
+                    small = d / f"{i:02d}-preview.jpg"; s = pic.copy(); s.thumbnail((800, 800)); s.save(small, quality=85)
+                    remember_preview(it["ref"], small)
+                    return pic
+            except Exception: pass
+        return None
+    with ThreadPoolExecutor(8) as ex: pics = list(ex.map(thumb, enumerate(results, 1)))
+    font = ImageFont.truetype(lib.FONT, 17); w, h = cell; rows = -(-len(pics) // columns)
+    page = Image.new("RGB", (columns * (w + 6), rows * (h + 6)), (24, 24, 24))
+    for n, (p, it) in enumerate(zip(pics, results)):
+        tile = Image.new("RGB", cell, (36, 36, 36) if p else (90, 20, 20))     # red: no picture to show
+        if p:
+            p.thumbnail(cell); tile.paste(p, ((w - p.width) // 2, (h - p.height) // 2))
+        dr = ImageDraw.Draw(tile)
+        tag = f"{n + 1}  {NAMES[it['source']]}" + (f"  {it['duration']:.0f}s" if it.get("duration") else "") + (f"  {it['width']}w" if it.get("width") else "")
+        box = dr.textbbox((0, 0), tag, font=font); dr.rectangle((0, 0, box[2] + 14, box[3] + 10), fill="black")
+        dr.text((7, 4), tag, fill="yellow", font=font)
+        page.paste(tile, (n % columns * (w + 6), n // columns * (h + 6)))
+    out = d / "sheet.jpg"; page.save(out, quality=85)
+    return out
+
+PREVIEWS = STOCK / "previews.json"   # ref -> the local thumbnail or sound a search made, for propose
+_preview_lock = __import__("threading").Lock()
+
+def remember_preview(ref, path):
+    with _preview_lock:
+        seen = json.loads(PREVIEWS.read_text()) if PREVIEWS.exists() else {}
+        seen[ref] = str(path); PREVIEWS.write_text(json.dumps(seen))
+
+def previews(d, results):
+    """Each sound's file, numbered, to play from the Video tab's Files (cache/stock/…)."""
+    def one(pair):
+        i, it = pair; f = it["files"][0]
+        ext = f.get("ext") or Path(urllib.parse.urlparse(f["url"]).path).suffix.lstrip(".") or "mp3"
+        name = re.sub(r"[^A-Za-z0-9]+", "-", it["title"] or it["id"]).strip("-")[:40]
+        got = fetch(f["url"], d / f"{i:02d}-{name}.{ext}")
+        if got: remember_preview(it["ref"], got)
+        return got
+    with ThreadPoolExecutor(6) as ex: files = list(ex.map(one, enumerate(results, 1)))
+    big = [str(i) for i, f in enumerate(files, 1) if not f]
+    print("sounds", d, f"({sum(1 for f in files if f)} to play" + (f"; {', '.join(big)} too big to preview, get brings them in" if big else "") + ")")
+
+# ---- get
+
+def lookup(ref):
+    index = json.loads(INDEX.read_text()) if INDEX.exists() else {}
+    if ref.isdigit():
+        last = json.loads(LAST.read_text()) if LAST.exists() else []
+        if not 1 <= int(ref) <= len(last): lib.die(f"no result {ref} in the last search")
+        ref = last[int(ref) - 1]
+    it = index.get(ref)
+    if it and time.time() - it.get("fetched", 0) < 20 * 3600: return it
+    source, kind, id = (ref.split(":", 2) + ["", ""])[:3]
+    if source not in LIBRARIES or kind not in ("picture", "video", "sound"): lib.die(f"not a REF: {ref} (source:kind:id, or a number of the last search)")
+    return refetch(source, kind, id) or lib.die(f"{ref}: the library no longer has it")
+
+def refetch(source, kind, id):
+    """Fresh download links: some libraries' links last about a day."""
+    k = keys()
+    if source == "pexels":
+        if kind == "picture": return pexels_photo(api("pexels", f"https://api.pexels.com/v1/photos/{id}", {"Authorization": k.get("PEXELS_API_KEY", "")}))
+        return pexels_video(api("pexels", f"https://api.pexels.com/v1/videos/videos/{id}", {"Authorization": k.get("PEXELS_API_KEY", "")}))
+    if source == "pixabay":
+        hits = api("pixabay", ("https://pixabay.com/api/?" if kind == "picture" else "https://pixabay.com/api/videos/?") + urllib.parse.urlencode({"key": k.get("PIXABAY_API_KEY", ""), "id": id})).get("hits", [])
+        return (pixabay_image if kind == "picture" else pixabay_video)(hits[0]) if hits else None
+    if source == "coverr":
+        return coverr_video(api("coverr", f"https://api.coverr.co/videos/{id}", {"x-api-key": k.get("COVERR_API_KEY", "")}))
+    return openverse_item(kind, api("openverse", f"https://api.openverse.org/v1/{'images' if kind == 'picture' else 'audio'}/{id}/", openverse_headers()))
+
+def pick(it, size):
+    files = [f for f in it["files"] if f.get("url")]
+    if it["kind"] != "video" or size == "original" or len(files) == 1:
+        return next((f for f in files if f.get("name") == "large"), files[0]) if size in ("hd", "fhd") and it["kind"] == "picture" else files[0]
+    want = {"hd": 1280, "fhd": 1920, "4k": 3840}[size]
+    long = lambda f: max(f.get("width") or 0, f.get("height") or 0)
+    enough = sorted((f for f in files if long(f) >= want), key=long)
+    return enough[0] if enough else max(files, key=long)
+
+def get(o):
+    d = lib.PROJECTS / o.project if not (Path(o.project) / "edit.json").exists() else Path(o.project)
+    if not d.is_dir(): lib.die(f"no video folder {d}: make it with tools/add first")
+    media = d / "media"; media.mkdir(exist_ok=True)
+    for ref in o.refs:
+        it = lookup(ref)
+        f = pick(it, o.size)
+        ext = f.get("ext") or Path(urllib.parse.urlparse(f["url"]).path).suffix.lstrip(".").lower() or ("mp4" if it["kind"] == "video" else "jpg")
+        base = o.name if (o.name and len(o.refs) == 1) else re.sub(r"[^a-z0-9]+", "-", (it["title"] or it["kind"]).lower()).strip("-")[:40] or it["kind"]
+        dest = media / f"{base}-{it['source']}-{it['id'][:12]}.{ext}"
+        if not dest.exists():
+            part = dest.with_suffix(dest.suffix + ".part"); part.unlink(missing_ok=True)
+            code, _ = http(f["url"], openverse_headers() if it["source"] == "openverse" and "openverse.org" in f["url"] else None, out=part)
+            if code >= 400 or not part.exists(): part.unlink(missing_ok=True); lib.die(f"{it['ref']}: download failed ({code})")
+            part.rename(dest)
+        info = lib.probe(dest); v = next((s for s in info["streams"] if s["codec_type"] == "video"), None)
+        shape = f"{v['width']}×{v['height']}" if v else ""
+        dur = float(info["format"].get("duration", 0) or 0)
+        rel = str(dest.relative_to(d))
+        if v and it.get("width") and v["width"] < it["width"] * 0.8:
+            print(f"note: {NAMES[it['source']]} lists it {it['width']} px wide but gives {v['width']} px")
+        lib.record_credit(d, rel, {k: it.get(k) for k in ("source", "ref", "title", "author", "author_url", "page", "licence", "licence_url", "credit_required", "credit", "via")})
+        print(f"{rel}  {shape}{f'  {dur:.1f} s' if dur and it['kind'] != 'picture' else ''}  {it['licence']}" + ("  CREDIT REQUIRED: " + it["credit"] if it["credit_required"] else ""))
+    print("recorded in", d / "credits.json")
+
+def note(o):
+    d = lib.PROJECTS / o.project
+    f = (d / o.file) if not Path(o.file).is_absolute() else Path(o.file)
+    if not f.exists(): lib.die(f"no file {f}")
+    lib.record_credit(d, f, {"source": "made", "note": o.what})
+    print("recorded", f.relative_to(d.resolve()) if f.is_absolute() else o.file)
+
+def credits(o):
+    d, edit = lib.load_edit(o.project)
+    text, missing = lib.credits_text(d, edit)
+    print(text or "nothing in this video needs a credit")
+    for m in missing: print(f"UNRECORDED  {m}: not from tools/add or tools/stock; record where it came from (tools/stock note)")
+
+def propose(o):
+    """Offer the user a few results as cards in the Video tab; they pick, and their pick reaches you as a message."""
+    seen = json.loads(PREVIEWS.read_text()) if PREVIEWS.exists() else {}
+    items = []
+    index = json.loads(INDEX.read_text()) if INDEX.exists() else {}
+    last = json.loads(LAST.read_text()) if LAST.exists() else []
+    for n, ref in enumerate(o.refs, 1):
+        if ref.isdigit() and 1 <= int(ref) <= len(last): ref = last[int(ref) - 1]
+        it = index.get(ref) or lookup(ref)      # shown, not downloaded: an old result's links are fine here
+        items.append({"n": n, "ref": it["ref"], "kind": it["kind"], "title": it.get("title") or "", "by": it.get("author") or "",
+                      "library": NAMES[it["source"]] + (f" via {it['via']}" if it.get("via") else ""), "licence": it.get("licence"),
+                      "credit_required": bool(it.get("credit_required")), "width": it.get("width"), "height": it.get("height"),
+                      "duration": it.get("duration"), "page": it.get("page"), "preview": seen.get(it["ref"])})
+    f = lib.propose(o.project, items, o.note or "", f"tools/stock get {o.project} REF")
+    for it in items: print(f"{it['n']}  {it['ref']}" + ("" if it["preview"] else "  (no preview: search for it again to have one)"))
+    print("proposed in the Video tab:", f)
+
+p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+sub = p.add_subparsers(dest="cmd", required=True)
+s = sub.add_parser("search"); s.add_argument("kind", choices=["picture", "video", "sound"]); s.add_argument("words", nargs="+")
+s.add_argument("--from", dest="sources"); s.add_argument("--shape", choices=["wide", "tall", "square"])
+s.add_argument("--count", type=int, default=12); s.add_argument("--min-width", type=int, default=1600)
+s.add_argument("--effect", action="store_true", help="sounds up to 30 s"); s.add_argument("--music", action="store_true", help="sounds of 45 s or more")
+s.add_argument("--no-credit", action="store_true", help="only what needs no credit (leaves CC BY out)")
+g = sub.add_parser("get"); g.add_argument("project"); g.add_argument("refs", nargs="+")
+g.add_argument("--size", choices=["hd", "fhd", "4k", "original"], default="fhd"); g.add_argument("--as", dest="name")
+n = sub.add_parser("note"); n.add_argument("project"); n.add_argument("file"); n.add_argument("what")
+c = sub.add_parser("credits"); c.add_argument("project")
+r = sub.add_parser("propose"); r.add_argument("project"); r.add_argument("refs", nargs="+"); r.add_argument("--note")
+o = p.parse_args()
+STOCK.mkdir(parents=True, exist_ok=True)
+{"search": search, "get": get, "note": note, "credits": credits, "propose": propose}[o.cmd](o)

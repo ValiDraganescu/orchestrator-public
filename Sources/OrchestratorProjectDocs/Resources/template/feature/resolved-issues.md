@@ -1,6 +1,6 @@
 # Resolved issues
 
-Each issue is a thread between workers, the supervisor and you, open threads first. Reply, ask or overrule in chat, or comment on this page in Library ▸ Features; the supervisor adds your message and its answer here.
+Each issue is a thread between workers, the supervisor and you, open threads first. Reply, ask or overrule in chat, or comment on this page in the Features tool window; the supervisor adds your message and its answer here.
 
 <!-- Copy this block for each issue. The kebab-case ID before the colon never changes: links use it (`resolved-issues.md#<id>`).
 

@@ -2,7 +2,7 @@ import OrchestratorProjectDocs
 import OrchestratorUI
 import SwiftUI
 
-/// Library ▸ Knowledge ▸ Analytics: are agents using the knowledge base, and what is it
+/// The Knowledge tool window ▸ Analytics: are agents using the knowledge base, and what is it
 /// missing? Four numbers, opens and searches per day, and the documents, searches and agents
 /// behind them. Everything the operator picks is in `ProjectDocsNavigation`.
 ///

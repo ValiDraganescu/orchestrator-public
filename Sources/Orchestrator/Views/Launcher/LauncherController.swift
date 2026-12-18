@@ -139,6 +139,9 @@ final class LauncherController: NSObject, ObservableObject, NSWindowDelegate {
         } else {
             p.orderFrontRegardless()
         }
+        // The shadow is taken from the first frame drawn; take it again once
+        // the rounded content is on screen, so it has no square corners.
+        DispatchQueue.main.async { p.invalidateShadow() }
         if keyMonitor == nil {
             keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
                 MainActor.assumeIsolated { self?.handleKey(event) ?? event }
@@ -172,9 +175,21 @@ final class LauncherController: NSObject, ObservableObject, NSWindowDelegate {
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
         p.isReleasedWhenClosed = false
         p.delegate = self
-        p.contentView = NSHostingView(rootView: LauncherView(model: model) { [weak self] row, alternate in
+        let hosting = NSHostingView(rootView: LauncherView(model: model) { [weak self] row, alternate in
             self?.activate(row, alternate: alternate)
         })
+        // A borderless window's shadow and its edge follow the content's
+        // alpha only when the content is clipped: without this rounded
+        // mask the panel showed a thin square outline around the glass.
+        let rounded = NSView(frame: NSRect(origin: .zero, size: LauncherView.size))
+        rounded.wantsLayer = true
+        rounded.layer?.cornerRadius = LauncherView.cornerRadius
+        rounded.layer?.cornerCurve = .continuous
+        rounded.layer?.masksToBounds = true
+        hosting.frame = rounded.bounds
+        hosting.autoresizingMask = [.width, .height]
+        rounded.addSubview(hosting)
+        p.contentView = rounded
         panel = p
         return p
     }

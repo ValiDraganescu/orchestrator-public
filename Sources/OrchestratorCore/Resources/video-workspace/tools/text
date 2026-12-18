@@ -1,0 +1,36 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["numpy", "pillow", "pyobjc-framework-Vision", "pyobjc-framework-Quartz"]
+# ///
+"""Read the text on screen (OCR): text FILE [--find REGEX | --private] [--every S] [--from S] [--to S]
+
+--private looks for e-mail addresses, phone numbers, keys and card-like numbers. Prints when each text is
+visible and its box in pixels of FILE, ready for a "blur" entry in edit.json. Run --private on every screen
+recording before cutting, and on the final render. It can miss small or fast text: look at the frames too."""
+import argparse, re, subprocess, tempfile, lib
+from pathlib import Path
+p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+p.add_argument("file"); p.add_argument("--find"); p.add_argument("--private", action="store_true")
+p.add_argument("--every", type=float, default=1.0); p.add_argument("--from", dest="a", type=float, default=0); p.add_argument("--to", dest="b", type=float)
+o = p.parse_args()
+PRIVATE = r"[\w.+-]+@[\w-]+\.\w+|\+\d[\d ]{7,}\d|\b\d{9,}\b|\b(sk|pk|ghp|xox[bp]|AKIA)[-_\w]{12,}|\b(?:\d{4}[ -]){3}\d{4}\b"
+rx = re.compile(PRIVATE if o.private else o.find, re.I) if o.private or o.find else None
+import Quartz, Vision
+from Foundation import NSURL
+v = next(s for s in lib.probe(o.file)["streams"] if s["codec_type"] == "video"); W, H = v["width"], v["height"]
+seen = {}
+with tempfile.TemporaryDirectory() as tmp:
+    lib.ffmpeg("-ss", o.a, *(["-t", o.b - o.a] if o.b else []), "-i", o.file, "-vf", f"fps=1/{o.every}:start_time=0:round=up", "-q:v", "2", f"{tmp}/%05d.jpg")
+    for n, f in enumerate(sorted(Path(tmp).glob("*.jpg"))):
+        t = o.a + n * o.every; req = Vision.VNRecognizeTextRequest.alloc().init(); req.setUsesLanguageCorrection_(False)
+        Vision.VNImageRequestHandler.alloc().initWithURL_options_(NSURL.fileURLWithPath_(str(f)), None).performRequests_error_([req], None)
+        for r in req.results() or []:
+            s = r.topCandidates_(1)[0].string(); b = r.boundingBox()
+            if rx and not rx.search(s): continue
+            box = [round(b.origin.x * W), round((1 - b.origin.y - b.size.height) * H), round(b.size.width * W), round(b.size.height * H)]
+            for x in seen.get(s, []):
+                if t - x[1] <= o.every * 1.6 and abs(x[2][0] - box[0]) < 40 and abs(x[2][1] - box[1]) < 40: x[1] = t; break
+            else: seen.setdefault(s, []).append([t, t, box])
+for t0, t1, box, s in sorted((x[0], x[1], x[2], s) for s, xs in seen.items() for x in xs): print(f"{t0:8.2f} - {t1:7.2f}  {box}  {s}")
+if not seen: print("no matching text found")

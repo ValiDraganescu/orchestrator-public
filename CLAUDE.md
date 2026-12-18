@@ -22,12 +22,15 @@ SwiftPM (tools 6.2, macOS 26, Swift 5 language mode). Dependencies: SwiftTerm (v
 | `OrchestratorPasswordManager` | lib | encrypted vault + phone sync (own `CONTEXT.md`) |
 | `OrchestratorPullRequests` | lib | the Pull Requests tab's logic: `gh` access, PR lists, review records + findings, post payload (own `CONTEXT.md`) |
 | `OrchestratorSecurity` | lib | CVE Watch: feeds, dependency inventory, findings, `cve_*` commands (own `CLAUDE.md`) |
-| `OrchestratorDatabases` | lib | Library ▸ Databases: Postgres connections, console, Inbox, `db_*` commands (own `CLAUDE.md`) |
-| `OrchestratorProjectDocs` | lib | the project docs: the `project-docs` branch checkout + auto-commit, feature / knowledge / Issues models, `ProjectDocsStore`, the `orc-docs://` page server (own `CLAUDE.md`) |
+| `OrchestratorDatabases` | lib | The Databases tool window: Postgres connections, console, Inbox, `db_*` commands (own `CLAUDE.md`) |
+| `OrchestratorProjectDocs` | lib | the project docs: the `project-docs` branch checkout + auto-commit, feature / knowledge models, `ProjectDocsStore`, the `orc-docs://` page server (own `CLAUDE.md`) |
+| `OrchestratorVideo` | lib | the Video tab's engine: `edit.json` (`VideoEdit`, the reel), the layered scene, the Core Image compositor, the player's composition, stills and the final file; shared with `orc video` (own `CLAUDE.md`) |
 | `OrchestratorWeather` | lib | the Weather tab's model, still scenes, map and cards, shared with the iPhone app by file path; the scene paintings (`Resources/Paintings`) (own `CLAUDE.md`) |
 | `OrchestratorSyntax` | lib | tree-sitter highlighted `CodeEditor` for the file viewer (grammars, queries, theme), its completion UI, and the one `DiffView` |
 | `OrchestratorCodeIntel` | lib | code intelligence per worktree: language servers (our JSON-RPC client, pinned servers installed with pnpm), the tree-sitter symbol index, completion answers (own `CLAUDE.md`) |
 | `CArgon2` | C lib | Argon2 KDF for the vault |
+| `CTailscale` | binary | libtailscale (Go tsnet) as a static xcframework, built by `scripts/build-libtailscale.sh` (git-ignored) |
+| `OrchestratorTailnet` | lib | the phone link's away-from-home route: an embedded Tailscale node, its loopback pipes, `PhoneLinkRemote` (own `CLAUDE.md`); linked by the app only, never `orc` |
 | `Orchestrator` | exe | the GUI app: `OrchestratorApp`, `AppState`, `ContentView`, `Views/<Tab>/…` |
 | `FlowWallpaper` | exe | the live wallpaper helper, bundled at `.app/Contents/Helpers/FlowWallpaper.app` and driven by the Wallpaper tab (own `CLAUDE.md`) |
 | `orc` | exe | CLI + MCP server + native-messaging host, bundled at `.app/Contents/MacOS/orc` |
@@ -51,6 +54,7 @@ Outside SwiftPM: `OrchestratoriOS/` (iOS companion: vault + reminder alarms), `i
 - `make lab` / `make lab-seed` / `make lab-reopen`: Orchestrator Lab, a second app (`/Applications/OrchestratorLab.app`, namespace `OrchestratorLab`) that runs beside the daily driver on a copy of your projects. Gate Lab-only UI with `AppFlavor.isLab`. Safe to run from an agent terminal: it never touches the daily driver, and `lab` / `lab-reopen` open the Lab behind, so the user's keyboard focus stays put (`LAB_FRONT=1` brings it forward). Never open it with a bare `open` (that takes focus): `scripts/lab-open.sh open -g -F /Applications/OrchestratorLab.app` (`-F`: without it a killed Lab comes back with no window). See `docs/architecture/lab.md`.
 - `make test-app` / `make test-relaunch`: the `OrchestratorTest.app` sibling bundle (`com.orchestrator.OrchestratorTest`). Every App Support path derives from `AppSupportNamespace.name`, so it lives under `~/Library/Application Support/OrchestratorTest/` with zero cross-talk.
 - `make dictation-bench`: scores the dictation model pass (see Assistant).
+- `make release NOTES=<file>` (`scripts/release.sh`): publishes this commit. The source goes to the public repository (`ValiDraganescu/orchestrator-public`, an export of HEAD scanned for personal data; `.release-scan`, git-ignored, adds patterns) and the notarized `make dist` zip becomes a GitHub release there. Releases are never created on this, the private, repository. `DRY_RUN=1` exports and scans only.
 - `make codesign-setup`: one-time setup that mints the "Orchestrator Dev" fallback identity. `make tcc-reset [TCC=…]`: resets TCC grants.
 - `make extension`, `make designlab[-app|-relaunch]`, `make treemap-proto ROOT=…`, `make clean`.
 
@@ -64,10 +68,10 @@ Claude Code loads a nested `CLAUDE.md` automatically when you read files in its 
 | `ControlServer`, socket commands, Channel, `send_agent_message`, `compact_terminal` | `docs/architecture/control-plane.md` |
 | `ProjectInitializer`, subagents, skills, prompt extension, Bash denylist hook | `docs/architecture/project-setup.md` |
 | `Worktrees.swift`, worktree spawn/cleanup sheets | `docs/architecture/worktrees.md` |
-| Localhost subdomains | `docs/architecture/bundled-tooling.md` |
+| What the app ships beside its code (ffmpeg, ffprobe, uv in `Contents/Helpers/bin`, `scripts/build-helpers.sh`, their licences in `Contents/Resources/Licenses`; the video engine's ported transitions; the video workspace's tools and skill) and what it deliberately doesn't (models, yt-dlp, the agent CLIs); localhost subdomains | `docs/architecture/bundled-tooling.md` |
 | Orchestrator Lab (parallel app, `AppFlavor`, what it switches off, the seed) | `docs/architecture/lab.md` |
 | `orc` CLI, `orc mcp`, `orc adopt` / external sessions | `Sources/orc/CLAUDE.md` (+ `idea-plugin/CLAUDE.md`) |
-| Projects tab: toolbar project picker + starred chips, worktree picker, sidebar (files, Library shelf), session tabs + "+" menu, empty checkout screen, animated file / terminal split, per-project navigation, Debug Mode | `Sources/Orchestrator/Views/Projects/CLAUDE.md` |
+| Projects tab: toolbar project picker + starred chips, worktree picker, sidebar (files), session tabs + "+" menu, empty checkout screen, animated file / terminal split, per-project navigation, Debug Mode | `Sources/Orchestrator/Views/Projects/CLAUDE.md` |
 | Pull Requests tab: project picker, PR list + detail, review workspace (findings · diff · reviewer terminal), compose + post | `Sources/Orchestrator/Views/PullRequests/CLAUDE.md` |
 | Assistant tab, voice I/O, dictation, narrator | `Sources/Orchestrator/Views/Assistant/CLAUDE.md` |
 | Reminders + phone alarms (AlarmKit on the iPhone) | `Sources/OrchestratorCore/Reminders/CLAUDE.md` |
@@ -78,11 +82,15 @@ Claude Code loads a nested `CLAUDE.md` automatically when you read files in its 
 | Launcher (⌘Space from any app: apps, files from our own index of the home folder, a calculator, Raycast's window layouts with a hotkey each; a panel that never activates the app) | `Sources/Orchestrator/Views/Launcher/CLAUDE.md` |
 | Remote control of the paired iPhone from the Mac (XCUITest runner + `devicectl` file transport; iPhone Mirroring is off in the EU) | `OrchestratoriOS/Remote/CLAUDE.md` |
 | Phone link: the iPhone syncs the vault + alarms straight with the Mac on the same Wi-Fi (TLS-PSK, Bonjour, pairing QR, hub store; no server) | `Sources/OrchestratorCore/PhoneLink/CLAUDE.md` |
+| Away from home: the phone link over the user's tailnet with Tailscale embedded in both apps (libtailscale build, `TailnetNode`, Settings → iPhone, the phone's route) | `Sources/OrchestratorTailnet/CLAUDE.md` |
 | Notes tab | `Sources/OrchestratorCore/Notes/CLAUDE.md` |
 | Audio tab: the app's one player for audio and video (YouTube downloads as MP3 / MP4, also from the extension's buttons on YouTube, visualizer, playlist with folder groups, shuffle / repeat, system Now Playing + media keys, background play, Autoplay / Auto-advance in the file viewer) | `Sources/Orchestrator/Views/AudioPlayer/CLAUDE.md` |
+| Video tab (Lab only while it is designed: an agent edits a video with its own tools in a workspace folder; the tab plays the edit live with its timeline, footage, versions and the final file; nothing is edited by hand; a video can be for a project, its agent then one of the project's terminals, like a PR reviewer; a long video is scenes, each its own file, shown alone in the tab and rendered in parts kept between renders) and its engine (layouts, picture in picture, text, pictures, music, effects, animations, transitions; `orc video`) | `Sources/Orchestrator/Views/Video/CLAUDE.md` + `Sources/OrchestratorVideo/CLAUDE.md` |
+| File watching of a checkout (`CheckoutWatcher`: one shared watch per checkout for the file tree, Changes, the code index and Security; nothing git ignores is watched, Reload from Disk for those; kqueue on spine folders, FSEvents on the rest) | `Sources/OrchestratorCore/CheckoutWatch/CLAUDE.md` |
 | Input-lag + perf log (`input-lag.log`): stalls + auto-digested samples, tab/project/terminal switch timings, `PerfTrace` spans, main busy % | `Sources/OrchestratorCore/InputLag/CLAUDE.md` |
 | Claude profiles | `Sources/OrchestratorCore/ClaudeProfiles/CLAUDE.md` |
 | Per-project env sets (Keychain-stored variables injected into every terminal of a project, switchable per terminal; values linked to Passwords entries shared with the project; the set a run configuration starts with) | `Sources/OrchestratorCore/EnvSets/CLAUDE.md` |
+| Local models (Claude Code agents on a model served on this Mac: the list and Settings ▸ Local Models, a model's folder and `start-server.sh`, one server per effort started and stopped by the app, the `orc-local-models` skill) | `Sources/Orchestrator/Views/Projects/CLAUDE.md` (Local models) |
 | Grok agents (Grok Build in Team terminals), Grok profiles | `Sources/OrchestratorCore/GrokAgents/CLAUDE.md` |
 | `watch_video` / `ask_grok` / `grok_image` / `grok_video` | `Sources/OrchestratorCore/{VideoWatch,AskGrok,GrokImage,GrokVideo}/CLAUDE.md` |
 | Project icons (found in the repo), worktree icons (drawn by `claude -p`, cached 30 days, `usage.jsonl`) | `Sources/OrchestratorCore/WorktreeIcons/CLAUDE.md` |
@@ -95,16 +103,18 @@ Claude Code loads a nested `CLAUDE.md` automatically when you read files in its 
 | Terminal diff folding (Claude's edit diffs folded at display time, vendored SwiftTerm patches) | `Sources/OrchestratorCore/DiffFold/CLAUDE.md` |
 | Terminal find (⌘F over any terminal's scrollback) | `Sources/OrchestratorCore/TerminalFind/CLAUDE.md` |
 | Up next: prompts queued for an agent terminal, sent one per finished turn (panel under the terminal, ⌥⌘U, `queue_prompt` / `orc queue`, hold rules) | `Sources/OrchestratorCore/PromptQueue/CLAUDE.md` |
-| Vanish Cam (Chrome extension on Google Meet: hold 🤙, 👍 or ✋ (or wave bye 👋) to dissolve out of your camera into your learned empty room and back; 🐟 fish swimming in front of and behind you; MediaPipe in an extension iframe, `getUserMedia` wrap, WebGL dissolve) | `extension/src/vanish/CLAUDE.md` |
+| The ribbon at the right of the Projects content pane (JetBrains-style icons: tool windows opening in one resizable panel: the agent's Issues, the project's Features, Knowledge, Project tree, Artifacts, System Prompt, Security, Databases, the Treemap) and the agent's Issues window: the issues an agent tracks in its conversation (new / discussed / in progress / done, `tracked_issue_*` MCP tools, per terminal, persisted) | `Sources/Orchestrator/Views/Projects/ToolWindows/CLAUDE.md` + `Sources/OrchestratorCore/TrackedIssues/CLAUDE.md` |
+| Vanish Cam (Chrome extension on Google Meet: hold 🤙, 👍 or ✋ (or wave bye 👋) to dissolve out of your camera into your learned empty room and back; 🐟 fish swimming in front of and behind you; 🌊 the Sea Floor wallpaper live as your background; MediaPipe in an extension iframe, `getUserMedia` wrap, WebGL dissolve) | `extension/src/vanish/CLAUDE.md` |
 | Photo Cam (Chrome extension, every site: stream a photo instead of your camera, picked per site from a 📷 pill, switchable mid-call; the real camera is off while the photo is on; `getUserMedia` wrap) | `extension/src/photocam/CLAUDE.md` |
 | Actions Center dashboards fix (extension workaround for Google's blank Dashboards pages: answers a stuck Angular injector lookup with null; delete once Google's fix lands) | `extension/src/actionscenter/CLAUDE.md` |
 | X drafts: posts, threads, articles (`x_*_draft` MCP tools, `xdrafts.sqlite`, extension composer fill) | `Sources/OrchestratorCore/XDrafts/CLAUDE.md` |
 | Doctor (`doctor` MCP tool + Settings → Doctor: check catalogue, report shape, fix conventions) | `Sources/OrchestratorCore/Doctor/CLAUDE.md` |
-| CVE Watch (Security tab, Project ▸ Library ▸ Security, `cve_*` MCP tools: CVE List / KEV / OSV feeds, lockfile + Docker + Nix inventory, field reports via Grok, auto fix agents, outdated dependencies from the package registries + Upgrade with agent) | `Sources/OrchestratorSecurity/CLAUDE.md` (+ `Outdated/CLAUDE.md`) |
-| Library ▸ Features / Knowledge / Issues / Project tree (the project docs: feature folders, knowledge base and Issues tracker on the `project-docs` branch, one checkout at `<project>/project-docs` that every agent edits, auto-committed; set up / migrate gate, `DocsWebView` + `DocsMarkdownView` over `orc-docs://`, `docs_*` MCP tools; the Project tree: the project's pages by entry point from the profile's `tree` Node module, with the features that mention each) | `Sources/OrchestratorProjectDocs/CLAUDE.md` (spec, model, checkout, store, page server) + `Sources/Orchestrator/Views/Projects/Library/ProjectDocs/CLAUDE.md` (views) |
-| Library ▸ Databases (per-project Postgres explorer, console, saved queries + agent Inbox, write approvals, Findings + captures, `db_*` MCP tools, the `orc-db` agent) | `Sources/OrchestratorDatabases/CLAUDE.md` |
+| CVE Watch (Security tab, the Security tool window, `cve_*` MCP tools: CVE List / KEV / OSV feeds, lockfile + Docker + Nix inventory, field reports via Grok, auto fix agents, outdated dependencies from the package registries + Upgrade with agent) | `Sources/OrchestratorSecurity/CLAUDE.md` (+ `Outdated/CLAUDE.md`) |
+| The Features, Knowledge and Project tree tool windows (the project docs: feature folders and knowledge base on the `project-docs` branch, one checkout at `<project>/project-docs` that every agent edits, auto-committed; set up / migrate gate, `DocsWebView` + `DocsMarkdownView` over `orc-docs://`, `docs_*` MCP tools; the Project tree: the project's pages by entry point from the profile's `tree` Node module, with the features that mention each) | `Sources/OrchestratorProjectDocs/CLAUDE.md` (spec, model, checkout, store, page server) + `Sources/Orchestrator/Views/Projects/Library/ProjectDocs/CLAUDE.md` (views) |
+| Artifacts (pages an agent writes into the docs folder, each over its own SQLite database in App Support: named queries, migrations, `window.orc` in the page, `artifact_*` MCP tools, the Artifacts tool window, Open in Window) | `Sources/OrchestratorProjectDocs/CLAUDE.md` (Artifacts) + `Sources/Orchestrator/Views/Projects/ToolWindows/CLAUDE.md` (Artifacts) |
+| The Databases tool window (per-project Postgres explorer, console, saved queries + agent Inbox, write approvals, Findings + captures, `db_*` MCP tools, the `orc-db` agent) | `Sources/OrchestratorDatabases/CLAUDE.md` |
 | Passwords entry attachments: View in memory beside the entry (JSON tree + Format, CSV, Markdown, images, PDF, highlighted text), read-only until Edit, Save back into the vault | `Sources/Orchestrator/Views/Passwords/Attachments/CLAUDE.md` |
-| Age encryption in Passwords (named key pairs + saved recipients synced with the iPhone, encrypt / decrypt files, view a decrypted file in memory; own age v1 implementation, interoperable with `age`) | `Sources/OrchestratorPasswordManager/Age/CLAUDE.md` |
+| Age encryption in Passwords (named key pairs + saved recipients synced with the iPhone, encrypt / decrypt files, view a decrypted file in memory; own age v1 implementation with post-quantum keys, interoperable with `age`) | `Sources/OrchestratorPasswordManager/Age/CLAUDE.md` |
 | Welcome tour (first-launch slideshow: each feature with zoomed screenshots and an on / off switch, the tools the chosen features need, the optional voice model downloads) and Settings ▸ Features (`AppFeature`, `FeatureSettings`: what switching a feature off does) | `Sources/Orchestrator/Views/Welcome/CLAUDE.md` |
 | The look: Liquid Glass chrome (toolbar items, glass sidebar, the bottom dock, glass controls), content sheets, light + dark, the no-glass-on-glass rules (`GlassChrome`, `AppShellTokens`) | `Sources/OrchestratorUI/CLAUDE.md` |
 | Password manager | its `CONTEXT.md` + `docs/` |
@@ -134,9 +144,13 @@ Leaving a place and coming back must land exactly where you were. If you're in p
 
 Details: `Sources/Orchestrator/Views/Projects/CLAUDE.md`.
 
+### Agents sit on the right
+
+In any screen that puts an agent beside other content, the agent's terminal is on the right: the content the user looks at or works on (files, a diff, a video) is on the left. Projects (files, then agents), Pull Requests and Video follow it; the Assistant keeps its agent in the middle, never on the left edge. A new screen with an agent does the same, and its hide / show button sits at the right end of its top row (`sidebar.right`).
+
 ### Terminal views are owned by the session
 
-SwiftUI recreates `NSViewRepresentable`s freely. The session **permanently owns** its `TerminalHostView`, and `TerminalContainer`/`HostingView` (`Views/Projects/TerminalDetail.swift`) only reparent it. Never recreate the terminal view, or you kill the PTY and its scrollback.
+SwiftUI recreates `NSViewRepresentable`s freely. The session **permanently owns** its `TerminalHostView`, and `TerminalContainer`/`HostingView` (`Views/Projects/TerminalDetail.swift`) only reparent it. Never recreate the terminal view, or you kill the PTY and its scrollback. One terminal can have two containers (a PR reviewer or a video's agent in its own tab and in Projects): the shown one holds the view, and a hide waits for SwiftUI's update to end (hiding the first responder inside it hung the app).
 
 ### Render-cycle safety (each of these crashed in production)
 
@@ -159,7 +173,7 @@ Never attach `.sheet` to a `List` row, `ForEach` element or `DisclosureGroup` co
 
 ### Small components, not megafiles
 
-One concern per file, with a soft cap of about 1000 lines. A file crossing 1k LOC because of one change means you should decompose first. A helper stays with its owner until a second caller exists. `ContentView.swift` stays small: tab and window wiring only. Views live in `Sources/Orchestrator/Views/<Tab>/` (Projects has `Worktree/`, `FileTree/`, `SearchEverywhere/`, `Library/` (each Library page in its own folder: `Databases/`, `Security/`, `ProjectDocs/`), `Run/`, `BranchBar/`, `Treemap/`). A new sheet goes in `Views/<Tab>/<Feature>/<Feature>Sheet.swift`.
+One concern per file, with a soft cap of about 1000 lines. A file crossing 1k LOC because of one change means you should decompose first. A helper stays with its owner until a second caller exists. `ContentView.swift` stays small: tab and window wiring only. Views live in `Sources/Orchestrator/Views/<Tab>/` (Projects has `Worktree/`, `FileTree/`, `SearchEverywhere/`, `ToolWindows/` (the ribbon), `Library/` (the folder keeps its old name: the views of the ribbon's project pages, each in its own folder: `Databases/`, `Security/`, `ProjectDocs/`), `Run/`, `BranchBar/`, `Treemap/`). A new sheet goes in `Views/<Tab>/<Feature>/<Feature>Sheet.swift`.
 
 ### Launching an agent goes through one chokepoint per engine
 

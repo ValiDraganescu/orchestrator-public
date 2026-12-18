@@ -3,7 +3,7 @@ import OrchestratorCore
 import OrchestratorUI
 import OrchestratorSecurity
 
-/// Project ▸ Library ▸ Security: the project's one report, its main
+/// The Security tool window: the project's one report, its main
 /// branch's (spec §9), and every checkout's delta against it. Header (the
 /// ref and commit, when fetched and scanned), the scoped checkout's delta
 /// ("This worktree"), tiles, Findings | Dependencies, the table, the other

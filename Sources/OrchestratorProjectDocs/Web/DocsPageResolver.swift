@@ -27,7 +27,7 @@ public enum DocsPageAnswer: Equatable, Sendable {
 /// the docs folder, the profile's `serve` folders and its tokens file. No WebKit here.
 public enum DocsPageResolver {
     /// The files answered from the bundle when a request's last two components are `app/<name>`.
-    public static let bundledAssets: Set<String> = ["page.css", "diagram.js", "tokens.default.css"]
+    public static let bundledAssets: Set<String> = ["page.css", "diagram.js", "tokens.default.css", DocsMermaid.asset]
     public static let defaultTokens = "tokens.default.css"
 
     /// - `path`: relative to the main checkout, already percent-decoded.

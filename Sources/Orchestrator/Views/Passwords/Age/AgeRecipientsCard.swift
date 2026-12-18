@@ -19,7 +19,7 @@ struct AgeRecipientsCard: View {
     var body: some View {
         Card(title: "Saved recipients", accessory: AnyView(addButton)) {
             if passwordVM.ageRecipients.isEmpty {
-                Text("Save someone\u{2019}s public key (age1\u{2026}) to encrypt files for them.")
+                Text("Save someone\u{2019}s public key (age1pq1\u{2026} or age1\u{2026}) to encrypt files for them.")
                     .scaledFont(.callout)
                     .foregroundStyle(AppShellTokens.secondaryInk)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -32,7 +32,7 @@ struct AgeRecipientsCard: View {
         }
         .alert("Add Recipient", isPresented: $isAdding) {
             TextField("Name", text: $newName)
-            TextField("age1\u{2026}", text: $newKey)
+            TextField("age1pq1\u{2026} or age1\u{2026}", text: $newKey)
             Button("Cancel", role: .cancel) {}
             Button("Add") { add() }
         } message: {
@@ -64,7 +64,7 @@ struct AgeRecipientsCard: View {
         Button {
             newName = ""
             newKey = NSPasteboard.general.string(forType: .string).flatMap {
-                AgeKeys.parseRecipient($0) != nil ? $0.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+                AgeKeys.isRecipient($0) ? $0.trimmingCharacters(in: .whitespacesAndNewlines) : nil
             } ?? ""
             isAdding = true
         } label: {
@@ -74,12 +74,26 @@ struct AgeRecipientsCard: View {
     }
 
     private func row(_ recipient: PasswordEntry) -> some View {
-        KeyValueRow(
-            icon: "person.crop.circle",
-            label: recipient.title,
-            value: recipient.username,
-            valueFont: .system(size: 11).monospaced()
-        ) {
+        HStack(spacing: 10) {
+            Image(systemName: "person.crop.circle")
+                .scaledFont(.system(size: 12))
+                .foregroundStyle(.secondary)
+                .frame(width: 18)
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: AppShellTokens.paddingS) {
+                    Text(recipient.title)
+                        .scaledFont(.system(size: 10, weight: .medium))
+                        .foregroundStyle(AppShellTokens.secondaryInk)
+                    AgeKeyTypeChip(publicKey: recipient.username)
+                }
+                // One line: a post-quantum key is ~1,950 characters.
+                Text(recipient.username)
+                    .scaledFont(.system(size: 11).monospaced())
+                    .textSelection(.enabled)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            Spacer(minLength: AppShellTokens.paddingS)
             IconButton(symbol: "doc.on.doc", help: "Copy public key", hitZone: 26) {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(recipient.username, forType: .string)
@@ -98,6 +112,9 @@ struct AgeRecipientsCard: View {
             .menuIndicator(.hidden)
             .fixedSize()
         }
+        .padding(.horizontal, AppShellTokens.paddingL)
+        .padding(.vertical, AppShellTokens.paddingM)
+        .overlay(Divider().opacity(0.35), alignment: .bottom)
     }
 
     private func add() {

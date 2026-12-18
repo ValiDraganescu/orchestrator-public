@@ -122,6 +122,19 @@ struct ContentView: View {
             .allowsHitTesting(state.currentTab == .wallpaper)
             .environment(\.screenIsShown, state.currentTab == .wallpaper)
             .background(PerfRenderProbe(label: "AppShellLayout.wallpaper"))
+
+            // Video (the Lab only while it is designed): an agent beside the
+            // video it edits. The model is `VideoStudio.shared`, so the place
+            // in the video survives the tab being hidden.
+            if AppFeature.video.isAvailable {
+                WhileShown { VideoScreen() }
+                    // The dock floats over the page.
+                    .safeAreaBar(edge: .bottom) { AppTabsBar() }
+                    .opacity(state.currentTab == .video ? 1 : 0)
+                    .allowsHitTesting(state.currentTab == .video)
+                    .environment(\.screenIsShown, state.currentTab == .video)
+                    .background(PerfRenderProbe(label: "AppShellLayout.video"))
+            }
         }
         // The sidebar toggle shows only over a tab that has a sidebar.
         .background(SidebarToggleVisibility(hidden: !state.currentTab.hasSidebar).frame(width: 0, height: 0))
@@ -252,7 +265,9 @@ struct ContentView: View {
     private var sidebarVisibility: Binding<NavigationSplitViewVisibility> {
         Binding(
             get: { state.collapsedSidebarTabs.contains(sidebarTab) ? .detailOnly : .all },
-            set: { state.setSidebarCollapsed($0 == .detailOnly, for: sidebarTab) }
+            // Over a tab without a sidebar the toggle has nothing of its own
+            // to collapse: it would change the hidden sidebar tab's.
+            set: { if state.currentTab.hasSidebar { state.setSidebarCollapsed($0 == .detailOnly, for: sidebarTab) } }
         )
     }
 }
@@ -262,7 +277,7 @@ private extension AppTab {
     var hasSidebar: Bool {
         switch self {
         case .projects, .notes, .passwords, .security, .weather: return true
-        case .servers, .assistant, .pullRequests, .audio, .wallpaper: return false
+        case .servers, .assistant, .pullRequests, .audio, .wallpaper, .video: return false
         }
     }
 

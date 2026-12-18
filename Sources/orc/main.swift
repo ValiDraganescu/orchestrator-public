@@ -45,10 +45,15 @@ func usage() -> Never {
                               create a git worktree for the project via the
                               app (fresh worktree/<slug>-<short> branch,
                               .mcp.json + .claude seeded) and print JSON:
-                              worktree_path, branch, base, base_sync,
-                              base_up_to_date, node_install_prefix. Base
+                              worktree_path, branch, base, base_sync (a
+                              code), base_sync_message, base_up_to_date,
+                              node_install_prefix. Base
                               defaults to the main checkout's current
                               branch, updated from its remote first
+      video check|frame|render EDIT.json …
+                              the Video tab's engine: check an edit, draw
+                              stills of the finished video, write its file
+                              (`orc video` alone prints the details)
       close [ID]              close a terminal (defaults to current session)
       rename ID NAME          set a terminal's custom title
       queue [--to ID] [--front] [TEXT | -]
@@ -214,6 +219,10 @@ if cmd == "adopt" {
 // Same reason: the IDEA plugin runs it from a plain IDE terminal context.
 if cmd == "worktree" {
     WorktreeCommand.run(rest)
+}
+// The Video tab's engine needs no app: the video agent's tools call it.
+if cmd == "video" {
+    VideoCommand.run(rest)
 }
 
 guard let cliSocketPath = OrcEnv.socketPath else {

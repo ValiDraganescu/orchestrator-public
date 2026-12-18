@@ -24,6 +24,17 @@ fi
 # home folder carries the user's name. Tracked and untracked files, not ignored ones.
 SRC=${DIST_BUILD_ROOT:-/Users/Shared/orchestrator-dist-build}
 mkdir -p "$SRC"
+# A file that left the repository since the last dist build goes from the copy
+# too: rsync --files-from never deletes, and stale sources broke the 0.26.0
+# build (Library/ProjectDocs/Issues, removed by the ribbon's tool windows).
+# What git ignores there is build output (.build, Vendor/helpers,
+# Vendor/libtailscale) and stays.
+WANT=$(mktemp) HAVE=$(mktemp)
+git ls-files -co --exclude-standard | LC_ALL=C sort > "$WANT"
+(cd "$SRC" && find . -type f ! -path './.build/*' | sed 's|^\./||') | LC_ALL=C sort > "$HAVE"
+LC_ALL=C comm -23 "$HAVE" "$WANT" | git check-ignore --stdin --non-matching -v \
+    | awk -F '\t' '$1 == "::" { print $2 }' | while IFS= read -r stale; do rm -f -- "$SRC/$stale"; done
+rm -f "$WANT" "$HAVE"
 git ls-files -co --exclude-standard -z | rsync -a --from0 --files-from=- . "$SRC/"
 cd "$SRC"
 make app SWIFT_BUILD_FLAGS="-Xswiftc -file-prefix-map -Xswiftc $SRC=. -Xcc -ffile-prefix-map=$SRC=."
@@ -37,7 +48,10 @@ if [ -e "$APP" ]; then mv "$APP" "$OUT/.old-$$" && rm -r "$OUT/.old-$$"; fi
 cp -R .build/Orchestrator.app "$APP"
 
 codesign --force --options runtime --timestamp --sign "$IDENTITY" "$APP/Contents/MacOS/orc"
-# (nested code first: the wallpaper helper is an app inside the app)
+# (nested code first: the command-line helpers, and the wallpaper helper, an app inside the app)
+for tool in ffmpeg ffprobe uv; do
+    codesign --force --options runtime --timestamp --sign "$IDENTITY" "$APP/Contents/Helpers/bin/$tool"
+done
 codesign --force --options runtime --timestamp --sign "$IDENTITY" "$APP/Contents/Helpers/FlowWallpaper.app"
 codesign --force --options runtime --timestamp --entitlements "$ENTITLEMENTS" --sign "$IDENTITY" "$APP"
 codesign --verify --strict --deep "$APP"

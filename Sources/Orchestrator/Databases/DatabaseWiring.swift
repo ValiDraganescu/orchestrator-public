@@ -2,7 +2,7 @@ import Foundation
 import OrchestratorCore
 import OrchestratorDatabases
 
-/// Connects Library ▸ Databases to the rest of the app: where each
+/// Connects the Databases tool window to the rest of the app: where each
 /// project's saved queries live, its name, the DB agent, and the `db_*`
 /// control-socket commands the agents call.
 @MainActor

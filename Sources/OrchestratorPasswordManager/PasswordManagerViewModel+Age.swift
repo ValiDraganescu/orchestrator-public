@@ -30,10 +30,17 @@ extension PasswordManagerViewModel {
 
     // MARK: - Keys and recipients
 
-    /// Generate a key pair named `name`.
+    /// Generate a key pair named `name`: post-quantum (ML-KEM-768 +
+    /// X25519, `age1pq1…`) unless `postQuantum` is false (X25519, `age1…`).
     @discardableResult
-    public func createAgeKey(name: String) -> PasswordEntry? {
-        let pair = AgeKeys.generate()
+    public func createAgeKey(name: String, postQuantum: Bool = true) -> PasswordEntry? {
+        let pair: AgeKeys.KeyPair
+        if postQuantum {
+            guard let generated = try? AgeKeys.generatePostQuantum() else { return nil }
+            pair = generated
+        } else {
+            pair = AgeKeys.generate()
+        }
         return addAgeIdentity(name: name, pair: pair)
     }
 
@@ -63,7 +70,7 @@ extension PasswordManagerViewModel {
         case alreadySaved(String)
         public var errorDescription: String? {
             switch self {
-            case .notAPublicKey: return "That isn't an age public key (age1\u{2026})."
+            case .notAPublicKey: return "That isn't an age public key (age1\u{2026} or age1pq1\u{2026})."
             case .alreadySaved(let name): return "That key is already saved as \u{201C}\(name)\u{201D}."
             }
         }
@@ -73,7 +80,7 @@ extension PasswordManagerViewModel {
     @discardableResult
     public func addAgeRecipient(name: String, publicKey: String) throws -> PasswordEntry {
         let key = publicKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard AgeKeys.parseRecipient(key) != nil else { throw AgeRecipientError.notAPublicKey }
+        guard AgeKeys.isRecipient(key) else { throw AgeRecipientError.notAPublicKey }
         if let existing = ageRecipients.first(where: { $0.username == key }) {
             throw AgeRecipientError.alreadySaved(existing.title)
         }
@@ -112,8 +119,8 @@ extension PasswordManagerViewModel {
             list = [.passphrase(passphrase, logN: Self.agePassphraseLogN)]
         } else {
             for text in recipients {
-                guard let key = AgeKeys.parseRecipient(text) else { throw AgeRecipientError.notAPublicKey }
-                list.append(.x25519(key))
+                guard let key = AgeKeys.recipient(from: text) else { throw AgeRecipientError.notAPublicKey }
+                list.append(key)
             }
         }
         let recipientsList = list
@@ -208,8 +215,8 @@ extension PasswordManagerViewModel {
         var identities: [Age.Identity] = []
         var names: [String] = []
         for entry in keys.isEmpty ? ageIdentities : keys {
-            guard let key = AgeKeys.parseIdentity(reveal(.password, of: entry)) else { continue }
-            identities.append(.x25519(key))
+            guard let key = AgeKeys.identity(from: reveal(.password, of: entry)) else { continue }
+            identities.append(key)
             names.append(entry.title)
         }
         return (identities, names)

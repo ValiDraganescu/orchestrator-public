@@ -2,7 +2,7 @@ import Foundation
 import OrchestratorCore
 import OrchestratorShared
 
-// Control-socket / MCP surface of Library ▸ Databases. Same seam as
+// Control-socket / MCP surface of the Databases tool window. Same seam as
 // `SecurityControlHandlers`: built by the app at boot
 // (`DatabaseWiring.makeHandlers`), installed on
 // `ControlServer.databaseHandlers`, one closure for every `db_*` command.
@@ -96,7 +96,7 @@ public enum DatabaseControlHandlers {
         ]
         if all.count == 1 { out["default"] = all[0].name }
         if all.isEmpty {
-            out["message"] = "This project has no database connections. Add one with db_connection_add (the operator then sets up its authentication), or the operator adds it in Library ▸ Databases."
+            out["message"] = "This project has no database connections. Add one with db_connection_add (the operator then sets up its authentication), or the operator adds it in the Databases tool window."
         }
         return AnyCodable(out)
     }
@@ -134,7 +134,7 @@ public enum DatabaseControlHandlers {
     /// What an agent may do on the connection, in words it can act on.
     static func youMay(_ c: DatabaseConnection) -> String {
         if c.awaitingAuthentication != nil {
-            return "nothing yet: it waits for the operator to set up its authentication in Library ▸ Databases"
+            return "nothing yet: it waits for the operator to set up its authentication in the Databases tool window"
         }
         if !c.agentsMayRead { return "nothing: agent access is off (the operator can turn it on in the connection's settings)" }
         if c.agentsMayExecuteWrites {
@@ -430,7 +430,7 @@ public enum DatabaseControlHandlers {
         var out: [String: Any] = [
             "console_id": tab.id.uuidString,
             "title": title,
-            "message": "Opened a console tab in Library ▸ Databases with the SQL; nothing ran. The operator runs it.",
+            "message": "Opened a console tab in the Databases tool window with the SQL; nothing ran. The operator runs it.",
         ]
         if let conn { out["connection"] = conn.name }
         return AnyCodable(out)
@@ -447,7 +447,7 @@ public enum DatabaseControlHandlers {
         let name = string(args, "connection")
         let all = store.connections(of: pid)
         guard let conn = store.connection(named: name, projectID: pid) else {
-            if all.isEmpty { throw CommandError("this project has no database connections (the operator adds them in Library ▸ Databases)") }
+            if all.isEmpty { throw CommandError("this project has no database connections (the operator adds them in the Databases tool window)") }
             let names = all.map { "\($0.name) (\($0.environment.rawValue))" }.joined(separator: ", ")
             if let name { throw CommandError("no connection '\(name)' in this project (connections: \(names))") }
             throw CommandError("connection required: the project has several (\(names))")
@@ -458,7 +458,7 @@ public enum DatabaseControlHandlers {
     }
 
     static func awaitingAuthentication(_ conn: DatabaseConnection) -> String {
-        "\(conn.name) waits for the operator to set up its authentication (Library ▸ Databases ▸ Edit…). Nothing connects through it until then; ask the operator, don't look for the password."
+        "\(conn.name) waits for the operator to set up its authentication (the Databases tool window ▸ Edit…). Nothing connects through it until then; ask the operator, don't look for the password."
     }
 
     @MainActor
@@ -467,7 +467,7 @@ public enum DatabaseControlHandlers {
     }
 
     static func accessOff(_ conn: DatabaseConnection) -> String {
-        "agent access is off for \(conn.name): agents may not use it. The operator can turn it on in the connection's settings (Library ▸ Databases)."
+        "agent access is off for \(conn.name): agents may not use it. The operator can turn it on in the connection's settings (the Databases tool window)."
     }
 
     /// The target project of a proposal: `project` (name or id), else the

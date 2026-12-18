@@ -19,7 +19,7 @@ public enum MainBranch {
             return MainBranchHead(projectID: projectID, branch: fallbackBranch, error: "git is not installed")
         }
         func run(_ args: [String], _ label: String, timeout: TimeInterval = 30) async -> String? {
-            guard let out = try? await runner.run(git, ["-C", repo] + args, label: label, timeout: timeout), out.ok else { return nil }
+            guard let out = try? await runner.run(git, ["-C", repo] + args, label: label, timeout: timeout, probe: true), out.ok else { return nil }
             return out.text.trimmingCharacters(in: .whitespacesAndNewlines)
         }
         guard await run(["rev-parse", "--show-toplevel"], "git-toplevel")?.isEmpty == false else {
@@ -81,7 +81,7 @@ public enum MainBranch {
     /// nil when either side doesn't resolve.
     public static func mergeBase(checkout: String, commit: String, runner: ToolRunner = gitRunner()) async -> String? {
         guard let git = runner.locate("git"),
-              let out = try? await runner.run(git, ["-C", checkout, "merge-base", commit, "HEAD"], label: "git-merge-base", timeout: 30),
+              let out = try? await runner.run(git, ["-C", checkout, "merge-base", commit, "HEAD"], label: "git-merge-base", timeout: 30, probe: true),
               out.ok else { return nil }
         let sha = out.text.trimmingCharacters(in: .whitespacesAndNewlines)
         return sha.isEmpty ? nil : sha
@@ -90,7 +90,7 @@ public enum MainBranch {
     /// The current branch of a checkout (nil when detached or not git).
     public static func currentBranch(checkout: String, runner: ToolRunner = gitRunner()) async -> String? {
         guard let git = runner.locate("git"),
-              let out = try? await runner.run(git, ["-C", checkout, "rev-parse", "--abbrev-ref", "HEAD"], label: "git-branch", timeout: 30),
+              let out = try? await runner.run(git, ["-C", checkout, "rev-parse", "--abbrev-ref", "HEAD"], label: "git-branch", timeout: 30, probe: true),
               out.ok else { return nil }
         let name = out.text.trimmingCharacters(in: .whitespacesAndNewlines)
         return name.isEmpty || name == "HEAD" ? nil : name
@@ -102,14 +102,14 @@ public enum MainBranch {
     public static func inventory(repo: String, commit: String, scope: InventoryScope,
                                  runner: ToolRunner = gitRunner()) async throws -> (scan: LockfileScanResult, mitigations: [Mitigation], mitigationsProblem: String?) {
         guard let git = runner.locate("git") else { throw LockfileParseError("git is not installed") }
-        guard let top = try? await runner.run(git, ["-C", repo, "rev-parse", "--show-toplevel"], label: "git-toplevel", timeout: 30), top.ok else {
+        guard let top = try? await runner.run(git, ["-C", repo, "rev-parse", "--show-toplevel"], label: "git-toplevel", timeout: 30, probe: true), top.ok else {
             throw LockfileParseError("\(repo) is not a git repository")
         }
         let root = top.text.trimmingCharacters(in: .whitespacesAndNewlines)
         let (scan, _) = try await DependencyChanges.scan(runner, git, root, commit, scope)
         var mitigations: [Mitigation] = []
         var problem: String?
-        let shown = try? await runner.run(git, ["-C", root, "show", "\(commit):\(MitigationsFile.relativePath)"], label: "git-show", timeout: 30)
+        let shown = try? await runner.run(git, ["-C", root, "show", "\(commit):\(MitigationsFile.relativePath)"], label: "git-show", timeout: 30, probe: true)
         if let shown, shown.ok {
             do { mitigations = try MitigationsFile.parse(shown.stdout) } catch { problem = "unreadable: \(error.localizedDescription)" }
         }

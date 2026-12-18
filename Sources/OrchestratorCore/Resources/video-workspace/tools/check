@@ -1,0 +1,60 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["numpy", "pillow"]
+# ///
+"""Check a rendered video: cuts inside a sound, lost or extra words, length, loudness: check PROJECT [--draft] [--scene NAME]
+
+Three checks, because each misses what the others catch: the sound level at every cut (a clipped word still
+transcribes as the whole word), the words of the render against the words the edit keeps, and a sheet of the
+frame on each side of every cut, to open with the Read tool. --scene checks that scene's render
+(`render --scene`) and only its cuts and words."""
+import argparse, difflib, re, lib
+p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+p.add_argument("project"); p.add_argument("--draft", action="store_true"); p.add_argument("--scene"); p.add_argument("--no-sheet", action="store_true")
+o = p.parse_args()
+d, edit = lib.load_edit(o.project); fps = edit.get("fps", 60); mic = edit.get("mic", 0)
+m = lib.edit_map(d)                       # where every clip is, as the engine puts them (scenes, transitions)
+span = lib.scene_span(m, o.scene) if o.scene else None
+shift = span["start"] if span else 0.0
+video = d / "renders" / f"{d.name}{'-' + o.scene if o.scene else ''}{'-draft' if o.draft else ''}.mp4"
+if not video.exists(): lib.die(f"not rendered yet: {video}" + (f" (tools/render {d.name} --scene {o.scene}{' --draft' if o.draft else ''})" if o.scene else ""))
+files = [d / "edit.json"] + [lib.scene_path(d, n) for n in edit.get("scenes", []) if not o.scene or n == o.scene]
+if video.stat().st_mtime < max(f.stat().st_mtime for f in files if f.exists()): print("WARNING  the edit is newer than the render: render again")
+bad = 0; joins = []; want = []
+clips = [c for c in m["clips"] if not o.scene or c["scene"] == o.scene]
+for k, c in enumerate(clips):
+    name = f"clip {c['sn']}" + (f" of {c['scene']}" if c["scene"] else "")
+    at = c["at"] - shift
+    if k > 0: joins.append((at, name))
+    if not c["silent"]:
+        src = edit["sources"][c["src"]]; db = lib.levels(src, mic); thr = lib.speech_threshold(db)
+        for side in ("in", "out"):
+            i = round(c[side] / lib.HOP); near = db[max(0, i - 3):i + 3]
+            if len(near) and max(near) > thr:
+                bad += 1; print(f"CUT IN SOUND  {name} {side} at {c[side]:.2f} of {c['src']} (video {lib.clock(at + (c['length'] if side == 'out' else 0))}), {max(near):.0f} dB")
+        # A scene's render ends where the next scene comes in: words under that transition are in the next one's.
+        until = span["until"] if span else float("inf")
+        want += [w["word"] for w in lib.words(src, mic) if w["start"] >= c["in"] - 0.1 and w["end"] <= c["out"] + 0.1
+                 and c["at"] + (w["end"] - c["in"]) / c["speed"] <= until + 0.05]
+real = lib.duration(video)
+# Layers may run past the last clip: the engine knows the length. A scene's render ends where the next scene comes in.
+at = (span["until"] - span["start"]) if span else m["duration"]
+if abs(real - at) > 0.1: bad += 1; print(f"LENGTH  the {'scene' if span else 'video'} is {real:.2f} s, the edit is {at:.2f} s")
+norm = lambda ws: [x for x in (re.sub(r"[^a-z0-9']", "", w.lower()) for w in ws) if x]
+heard = lib.words(video); a, b = norm(want), norm(w["word"] for w in heard)
+for tag, i, j, k, l in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+    if tag != "equal":
+        bad += 1; t = heard[min(k, len(heard) - 1)]["start"]
+        print(f"WORDS  near {lib.clock(t)}: the edit keeps “{' '.join(a[i:j])}”, the video says “{' '.join(b[k:l])}”   (…{' '.join(a[max(0, i - 3):i])} _ {' '.join(a[j:j + 3])}…)")
+log = lib.ffmpeg_log("-i", video, "-vn", "-af", "ebur128=peak=true", "-f", "null", "-")
+print("loudness", re.findall(r"I:\s+(-?[\d.]+) LUFS", log)[-1], "LUFS, peak", re.findall(r"Peak:\s+(-?[\d.]+) dBFS", log)[-1], "dBFS, length", lib.clock(real))
+if not o.no_sheet:
+    shots = [s for t, n in joins for s in ((video, t - 1.5 / fps, f"{lib.clock(t)} before {n}"), (video, t + 1.5 / fps, f"start of {n}"))]
+    tag = f"-{o.scene}" if o.scene else ""
+    for k in range(0, len(shots), 8): print("sheet", lib.sheet(shots[k:k + 8], d / "renders" / f"cuts{tag}-{k // 8 + 1}.jpg"))
+files = lib.load_credits(d)["files"]; missing = lib.credits_text(d, edit)[1]
+for rel in lib.used_media(d, edit):          # stock media whose licence asks for a credit (render writes them all)
+    if files.get(rel, {}).get("credit_required"): print(f"CREDIT  {rel}: {files[rel].get('credit')}")
+for miss in missing: bad += 1; print(f"UNRECORDED  {miss}: the edit uses it, but not from tools/add or tools/stock: record where it came from (tools/stock note)")
+print(f"{bad} thing(s) to look at" if bad else "nothing found")

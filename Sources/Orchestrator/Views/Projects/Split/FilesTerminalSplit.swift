@@ -4,12 +4,18 @@ import OrchestratorUI
 import OrchestratorCore
 import OrchestratorSyntax
 
-/// The content pane while a file or a docs page is open: it on the left, the
-/// selection (terminal, agent, run, library item) on the right.
+/// The selection while a file is open: the file on the left, the selection
+/// (terminal, agent, run, empty checkout) on the right. It sits inside the
+/// selection's place, under the one session tab bar and left of the tool
+/// windows, so opening a file never moves the bar, the ribbon or the
+/// terminal's sheet: beside a terminal it is on the terminal's rounded
+/// sheet (`onSheet`), which runs under the floating bars as it does alone.
 ///
-///   ┌────────────────────┬‹›┬──────────────────────┐
-///   │ FileViewer         │  │ terminal             │
-///   └────────────────────┴──┴──────────────────────┘
+///   ╭──────────────────────────────────────────────────╮
+///   │ + agent tabs                  Terminals  Runs    │  ← session tab bar
+///   │ ╭FileViewer────╮‹›terminal        │ Issues  │ ▣ │
+///   │ ╰──────────────╯                  │         │ ▣ │
+///   ╰──────────────────────────────────────────────────╯
 ///
 /// Either side folds into a rail on its edge and the other fills the pane
 /// (animated: the file viewer slides and resizes, the terminal only slides);
@@ -22,6 +28,12 @@ struct FilesTerminalSplit<Left: View, Selection: View>: View {
     /// The left side; its argument is whether Esc should close it (only while the terminal is
     /// folded: next to a visible terminal Esc is Claude's interrupt).
     @ViewBuilder let left: (_ closesOnEscape: Bool) -> Left
+    /// The floating bars' clearance (the session tab bar, the dock) when
+    /// the split runs under them, on the terminal's sheet; zero below them.
+    var clearing = EdgeInsets()
+    /// On the terminal's sheet: the file viewer is a card inset like the
+    /// terminal's text; false = a sheet of its own, inset from the pane.
+    var onSheet = false
     @ViewBuilder let selection: () -> Selection
     @EnvironmentObject private var state: AppState
 
@@ -52,11 +64,13 @@ struct FilesTerminalSplit<Left: View, Selection: View>: View {
                 CollapsedPaneRail(pane: .files, help: "Show \(leftName) (\u{2325}\u{2318}[)") {
                     state.toggleContentPane(.files)
                 }
+                .padding(.top, clearing.top)
+                .padding(.bottom, clearing.bottom)
                 .transition(.opacity)
             } else {
                 left(collapsed == .terminal)
                     .contentSheet()
-                    .padding([.leading, .vertical], AppShellTokens.paddingM)
+                    .padding(leftInsets)
                     .frame(width: collapsed == nil ? filesWidth : nil)
                     .frame(maxWidth: collapsed == .terminal ? .infinity : nil, maxHeight: .infinity)
                     // Slides out over the terminal, which already took its room.
@@ -74,6 +88,8 @@ struct FilesTerminalSplit<Left: View, Selection: View>: View {
                     onReset: { state.filesPaneFraction = nil },
                     onCollapse: { state.toggleContentPane($0) }
                 )
+                .padding(.top, clearing.top)
+                .padding(.bottom, clearing.bottom)
                 .transition(.opacity)
                 .zIndex(2)
             }
@@ -81,11 +97,13 @@ struct FilesTerminalSplit<Left: View, Selection: View>: View {
                 CollapsedPaneRail(pane: .terminal, help: "Show the terminal (\u{2325}\u{2318}])") {
                     state.toggleContentPane(.terminal)
                 }
+                .padding(.top, clearing.top)
+                .padding(.bottom, clearing.bottom)
                 .transition(.opacity)
             } else {
                 selection()
                     // minWidth 0: the selection gets what is left and can never
-                    // widen the split past its pane (a Library page with a wide
+                    // widen the split past its pane (a tool window with a wide
                     // minimum would, and the measured width below would follow it).
                     .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
                     .transition(.move(edge: .trailing))
@@ -138,6 +156,20 @@ struct FilesTerminalSplit<Left: View, Selection: View>: View {
     }
 
     private static var foldAnimation: Animation { .smooth(duration: 0.22) }
+
+    /// The file viewer's card inside the split: on the terminal's sheet it
+    /// keeps as far from the floating bars and the sheet's edges as the
+    /// terminal's text (`terminalSheetInsets`); a sheet of its own is inset
+    /// from the pane.
+    private var leftInsets: EdgeInsets {
+        if onSheet {
+            let inset: CGFloat = 10
+            return EdgeInsets(top: clearing.top + inset, leading: inset,
+                              bottom: clearing.bottom + inset, trailing: 0)
+        }
+        let inset = AppShellTokens.paddingM
+        return EdgeInsets(top: inset, leading: inset, bottom: inset, trailing: 0)
+    }
 
     /// The fold in flight involves the file viewer only: the terminal stays
     /// on screen and just changes width.

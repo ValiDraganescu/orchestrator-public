@@ -2,7 +2,7 @@
 
 The knowledge base is what the project knows about itself: how its parts work, where things live, the platform facts someone measured, and the traps someone fell into. Every agent reads it before working and writes to it before finishing, so the next agent doesn't learn the same thing twice.
 
-It lives in `<docs>/knowledge/` (`docs_info` → `knowledge_path`). The user reads it in Library ▸ Knowledge.
+It lives in `<docs>/knowledge/` (`docs_info` → `knowledge_path`). The user reads it in the Knowledge tool window.
 
 ## What goes in, and what doesn't
 
@@ -38,7 +38,7 @@ A document states what is true now. When a decision or an issue thread produces 
 - **Link every related document**, inline where the text mentions it: `the [rollout](deploy-rollout.md) retries…`. Link to a section with `deploy-rollout.md#retries`.
 - **Link the source** of a fact: the code path (`src/lib/…`), a feature's decision (`../features/<feature>/decisions.md#d4`), or the vendor's page.
 - A document no other document links to is hard to find. When you add one, link it from at least one related document.
-- Library ▸ Knowledge shows **Linked from** under each document, so you never maintain backlinks by hand.
+- The Knowledge tool window shows **Linked from** under each document, so you never maintain backlinks by hand.
 
 ## The index
 

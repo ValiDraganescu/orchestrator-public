@@ -1,16 +1,22 @@
 import Foundation
+import OrchestratorShared
 
-/// The private toolchain `watch_video` runs on, provisioned on first use under
-/// `<video-watch>/runtime/` and never on the user's PATH:
+/// The private toolchain `watch_video` and the Audio tab's YouTube downloads
+/// run on, never on the user's PATH:
 ///
-/// - **ffmpeg / ffprobe** — `nix build nixpkgs#ffmpeg-headless.bin` into an
-///   out-link (a GC root, so nix never collects it). Falls back to an ffmpeg
-///   already on the login PATH when nix is absent.
+/// - **ffmpeg / ffprobe** — the app's own (`BundledHelpers`, built by
+///   `scripts/build-helpers.sh`). Unbundled (`swift run`) it falls back to an
+///   earlier nix out-link, an ffmpeg on the login PATH, then
+///   `nix build nixpkgs#ffmpeg-headless.bin`.
 /// - **crv** ([claude-real-video](https://github.com/HUANGCHIHHUNGLeo/claude-real-video),
-///   pinned) — a uv-managed venv with the base package only (Pillow +
-///   yt-dlp with its bundled deno). No Whisper extra: speech is transcribed
-///   in-app by Parakeet (`VideoWatchTranscriber`) and handed to crv as a
-///   subtitle sidecar, so crv never transcribes.
+///   pinned) — a venv made by the app's uv under `<video-watch>/runtime/` on
+///   first use, with the base package only (Pillow + yt-dlp with its bundled
+///   deno). No Whisper extra: speech is transcribed in-app by Parakeet
+///   (`VideoWatchTranscriber`) and handed to crv as a subtitle sidecar, so
+///   crv never transcribes.
+/// - **yt-dlp** — in that venv, upgraded at most once a week before a use
+///   and again whenever a download fails (`updateYtDlp`): YouTube breaks
+///   older versions every few weeks.
 public struct VideoWatchRuntime: Sendable {
     public static let crvVersion = "0.10.7"
     public static let pythonVersion = "3.12"
@@ -21,6 +27,8 @@ public struct VideoWatchRuntime: Sendable {
         public var ffmpeg: String
         public var ffprobe: String
         public var binDirectories: [String]
+        /// The runtime's folder, to update yt-dlp after a failure.
+        public var root: String = ""
     }
 
     public let root: String
@@ -53,6 +61,7 @@ public struct VideoWatchRuntime: Sendable {
         let env = Self.environment(extraPath: [])
 
         if ffmpegDirectory() == nil {
+            // Only without the app's own ffmpeg (an unbundled build).
             guard let nix = Self.firstExecutable(Self.nixCandidates) else {
                 throw VideoWatchError.runtime(
                     "ffmpeg is missing and nix is not installed to provision it. Install ffmpeg (e.g. `nix profile install nixpkgs#ffmpeg-headless`) and retry.")
@@ -82,22 +91,29 @@ public struct VideoWatchRuntime: Sendable {
                 throw VideoWatchError.runtime("crv install finished but \(crvPath) is missing — see \(log)")
             }
             try Self.requirement.write(toFile: marker, atomically: true, encoding: .utf8)
+            // A fresh install has the newest yt-dlp already.
+            try? Date().ISO8601Format().write(toFile: ytDlpChecked, atomically: true, encoding: .utf8)
         }
 
         guard let ffmpeg = ffmpegDirectory() else {
             throw VideoWatchError.runtime("ffmpeg vanished during provisioning")
         }
+        if Self.isStale(ytDlpChecked, days: 7) { _ = await updateYtDlp() }
         let venvBin = (venv as NSString).appendingPathComponent("bin")
         return Resolved(crv: crvPath,
                         ytDlp: (venvBin as NSString).appendingPathComponent("yt-dlp"),
                         ffmpeg: (ffmpeg as NSString).appendingPathComponent("ffmpeg"),
                         ffprobe: (ffmpeg as NSString).appendingPathComponent("ffprobe"),
-                        binDirectories: [ffmpeg, venvBin])
+                        binDirectories: [ffmpeg, venvBin],
+                        root: root)
     }
 
-    /// Our nix out-link first, then any ffmpeg the user already has.
+    /// The app's own first, then our nix out-link, then any ffmpeg the user has.
     func ffmpegDirectory() -> String? {
         let fm = FileManager.default
+        if BundledHelpers.path("ffmpeg") != nil, BundledHelpers.path("ffprobe") != nil {
+            return BundledHelpers.directory
+        }
         if fm.isExecutableFile(atPath: (ffmpegBin as NSString).appendingPathComponent("ffmpeg")),
            fm.isExecutableFile(atPath: (ffmpegBin as NSString).appendingPathComponent("ffprobe")) {
             return ffmpegBin
@@ -113,7 +129,7 @@ public struct VideoWatchRuntime: Sendable {
 
     private func resolveUV(env: [String: String]) async throws -> String {
         let linked = (uvLink as NSString).appendingPathComponent("bin/uv")
-        let found = Self.firstExecutable(Self.uvCandidates + [linked]
+        let found = Self.firstExecutable([BundledHelpers.path("uv")].compactMap { $0 } + Self.uvCandidates + [linked]
             + Self.searchPath().map { ($0 as NSString).appendingPathComponent("uv") })
         if let found { return found }
         guard let nix = Self.firstExecutable(Self.nixCandidates) else {
@@ -127,6 +143,53 @@ public struct VideoWatchRuntime: Sendable {
             throw VideoWatchError.runtime("nix built uv but \(linked) is missing — see \(log)")
         }
         return linked
+    }
+
+    // MARK: - yt-dlp updates
+
+    var ytDlpChecked: String { (root as NSString).appendingPathComponent("yt-dlp.checked") }
+
+    /// Upgrades yt-dlp (with its default extras) in the venv to the newest
+    /// release. True when that changed its version; a failure (offline)
+    /// leaves the installed one and is tried again on the next use. Called
+    /// before a use when the last check is a week old, and by a download
+    /// that failed, which retries once when this returns true.
+    @discardableResult
+    public func updateYtDlp() async -> Bool {
+        let python = (venv as NSString).appendingPathComponent("bin/python")
+        guard FileManager.default.isExecutableFile(atPath: python),
+              let uv = try? await resolveUV(env: Self.environment(extraPath: [])) else { return false }
+        let before = ytDlpVersion()
+        do {
+            try await step(uv, ["pip", "install", "--python", python, "--upgrade", "yt-dlp[default,deno]"],
+                           env: Self.environment(extraPath: []), what: "updating yt-dlp")
+            try? Date().ISO8601Format().write(toFile: ytDlpChecked, atomically: true, encoding: .utf8)
+            let after = ytDlpVersion()
+            if after != before { Log.info("video-watch: yt-dlp \(before ?? "?") → \(after ?? "?")") }
+            return after != before
+        } catch {
+            Log.info("video-watch: yt-dlp update failed: \(error)")
+            return false
+        }
+    }
+
+    /// The installed yt-dlp's version, from its `.dist-info` folder name.
+    public func ytDlpVersion() -> String? {
+        let lib = (venv as NSString).appendingPathComponent("lib")
+        for python in (try? FileManager.default.contentsOfDirectory(atPath: lib)) ?? [] where python.hasPrefix("python") {
+            let site = "\(lib)/\(python)/site-packages"
+            for entry in (try? FileManager.default.contentsOfDirectory(atPath: site)) ?? []
+            where entry.hasPrefix("yt_dlp-") && entry.hasSuffix(".dist-info") {
+                return String(entry.dropFirst("yt_dlp-".count).dropLast(".dist-info".count))
+            }
+        }
+        return nil
+    }
+
+    /// True when `marker` is missing or older than `days`.
+    static func isStale(_ marker: String, days: Double) -> Bool {
+        guard let date = (try? FileManager.default.attributesOfItem(atPath: marker))?[.modificationDate] as? Date else { return true }
+        return Date().timeIntervalSince(date) > days * 86_400
     }
 
     private func step(_ exe: String, _ args: [String], env: [String: String], what: String) async throws {

@@ -13,7 +13,7 @@ The profile's sections, and what each must answer, are in [profile.md](profile.m
 
 Call `docs_info`.
 
-- When `state` is not `ready`, stop and tell the user to set the docs up in Library ▸ Features.
+- When `state` is not `ready`, stop and tell the user to set the docs up in the Features tool window.
 - When `profile_exists` is false, you are writing a new profile.
 - When it is true, you are updating: read the file, keep what still holds, and go through the same steps for what is missing, marked `Not answered`, or contradicted by the repo.
 

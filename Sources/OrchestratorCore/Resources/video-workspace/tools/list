@@ -1,0 +1,11 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["numpy", "pillow"]
+# ///
+"""List every tool with its one-line description."""
+import ast
+from pathlib import Path
+for f in sorted(Path(__file__).resolve().parent.iterdir()):
+    if f.is_file() and f.name != "lib.py" and not f.name.startswith("."):
+        print(f"{f.name:10} {(ast.get_docstring(ast.parse(f.read_text())) or '').splitlines()[0]}")

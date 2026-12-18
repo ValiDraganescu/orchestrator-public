@@ -1,57 +1,40 @@
-import CoreServices
 import Foundation
+import OrchestratorCore
 
-/// An FSEvents stream over a directory tree, reporting which directories
-/// had entries added, removed or renamed (FSEvents' directory-level
-/// events, coalesced over `latency`). Delivered on the main queue. Stops
-/// when released.
+/// The file tree's and the Changes list's view of a checkout's disk:
+/// which folders had entries added, removed or renamed, delivered on the
+/// main queue. A subscription to `CheckoutWatcher`, so nothing git ignores
+/// is watched (a change inside `target/` or `node_modules/` never arrives:
+/// the tree's Reload from Disk re-lists those), and every view of one
+/// checkout shares one stream. Starting and stopping run off main
+/// (knowledge `fsevents-calls-block-main`). Stops when released.
 final class DirectoryEventStream {
-    /// `directories`: changed folders, no trailing slash. `rescanAll`:
-    /// FSEvents dropped events (or the root moved), so every folder may
-    /// have changed.
+    /// `directories`: folders whose listing changed, real paths, no
+    /// trailing slash. `rescanAll`: events were dropped (or a folder stopped
+    /// being ignored), so every folder may have changed. A batch with
+    /// neither still means something changed: a file's content, or git's
+    /// index and HEAD when `interest.gitState`.
     typealias Handler = (_ directories: Set<String>, _ rescanAll: Bool) -> Void
 
-    private var stream: FSEventStreamRef?
-    private let handler: Handler
+    private let token: CheckoutWatchToken
 
-    init?(path: String, latency: TimeInterval = 0.3, handler: @escaping Handler) {
-        self.handler = handler
-        var context = FSEventStreamContext(
-            version: 0,
-            info: Unmanaged.passUnretained(self).toOpaque(),
-            retain: nil, release: nil, copyDescription: nil
-        )
-        let callback: FSEventStreamCallback = { _, info, count, paths, flags, _ in
-            guard let info else { return }
-            let me = Unmanaged<DirectoryEventStream>.fromOpaque(info).takeUnretainedValue()
-            let list = Unmanaged<CFArray>.fromOpaque(paths).takeUnretainedValue() as? [String] ?? []
-            var dirs = Set<String>()
-            var rescanAll = false
-            let rescan = FSEventStreamEventFlags(kFSEventStreamEventFlagMustScanSubDirs | kFSEventStreamEventFlagRootChanged)
-            for i in 0..<count {
-                if flags[i] & rescan != 0 { rescanAll = true }
-                if i < list.count {
-                    var p = list[i]
-                    while p.count > 1 && p.hasSuffix("/") { p.removeLast() }
-                    dirs.insert(p)
-                }
+    init(path: String, interest: WatchInterest = WatchInterest(spineFiles: .none), handler: @escaping Handler) {
+        let box = MainHandler(handler)
+        token = CheckoutWatcher.shared.watch(path, interest: interest, queue: .main) { batch in
+            var folders = Set<String>()
+            for change in batch.changes {
+                if let folder = change.folder { folders.insert(folder) }
             }
-            me.handler(dirs, rescanAll)
+            box.handler(folders, batch.rescan)
         }
-        guard let stream = FSEventStreamCreate(
-            nil, callback, &context, [path] as CFArray,
-            FSEventStreamEventId(kFSEventStreamEventIdSinceNow), latency,
-            FSEventStreamCreateFlags(kFSEventStreamCreateFlagUseCFTypes | kFSEventStreamCreateFlagWatchRoot)
-        ) else { return nil }
-        self.stream = stream
-        FSEventStreamSetDispatchQueue(stream, .main)
-        FSEventStreamStart(stream)
     }
 
-    deinit {
-        guard let stream else { return }
-        FSEventStreamStop(stream)
-        FSEventStreamInvalidate(stream)
-        FSEventStreamRelease(stream)
+    deinit { token.cancel() }
+
+    /// Carries the main-queue handler into the watcher's `@Sendable` closure:
+    /// it is only ever called on the main queue.
+    private final class MainHandler: @unchecked Sendable {
+        let handler: Handler
+        init(_ handler: @escaping Handler) { self.handler = handler }
     }
 }

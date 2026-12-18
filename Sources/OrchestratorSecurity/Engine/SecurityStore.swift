@@ -2,7 +2,7 @@ import Combine
 import Foundation
 import OrchestratorCore
 
-// The one object the Security tab, Project ▸ Library ▸ Security, the
+// The one object the Security tab, the Security tool window, the
 // badges and the `cve_*` handlers share (`@EnvironmentObject`, one per
 // app). It owns the settings, wraps the engine, and publishes only what
 // badges need (summaries, counts, feed chips): the row data comes through

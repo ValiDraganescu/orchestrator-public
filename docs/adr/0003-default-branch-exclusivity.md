@@ -15,3 +15,7 @@ The kanban play-button **Dispatch** already enforced this (see ADR-0002 and the 
 ## Why this is hard to reverse
 
 The `defaultBranch` value is the single input to three call sites: `dispatchPMRun` (kanban play-button), `WorktreeSpawnSheet`'s create flow, and `mergeAndCleanup`'s merge target. Re-introducing a per-call picker means re-introducing the divergent-invariant problem at all three sites, AND deciding what to do with the historical `worktreeForkedFrom` field on persisted sessions. The pin further encodes the rule in `RootProject`'s settable config — relaxing the pin means accepting silent merge retargeting.
+
+## Amendment (2026-12-18): agents' worktrees
+
+The rule binds the app's own flows (the spawn sheet, Merge & Cleanup). Agents were already allowed a `base` on `create_worktree`, and a manager under `worker_integration: merge-into-manager` (`docs/architecture/worktrees.md`) forks its workers from its own branch and merges them back into that branch itself, then removes the worktree with `remove_worktree`, which never merges and never reads `defaultBranch`. Those worktrees still pin `defaultBranch` while they exist, and Merge & Cleanup on one still targets `defaultBranch`.

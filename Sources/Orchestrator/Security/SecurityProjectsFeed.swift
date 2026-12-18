@@ -1,6 +1,7 @@
 import Combine
 import Foundation
 import OrchestratorCore
+import OrchestratorProjectDocs
 import OrchestratorSecurity
 
 /// Pushes the terminal store's projects (each root's main checkout plus its
@@ -42,10 +43,17 @@ final class SecurityProjectsFeed {
     func currentProjects() -> [SecurityProject] {
         terminals.roots.map { root in
             SecurityProject(id: root.id, name: root.displayTitle,
-                            checkouts: [root.cwd] + root.linkedWorktrees.map(\.path),
+                            checkouts: Self.checkouts(of: root),
                             defaultBranch: root.defaultBranch?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,
                             autoScan: terminals.isStarred(root.id))
         }
+    }
+
+    /// The main checkout and its code worktrees. The docs worktree (the
+    /// orphan `project-docs` branch) has no history in common with main and
+    /// no dependencies: its branch delta failed every pass.
+    static func checkouts(of root: RootProject) -> [String] {
+        [root.cwd] + root.linkedWorktrees.filter { $0.branch != ProjectDocs.branch }.map(\.path)
     }
 
     private func observe(_ roots: [RootProject]) {

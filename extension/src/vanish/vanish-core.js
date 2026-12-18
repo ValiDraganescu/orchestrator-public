@@ -144,6 +144,22 @@
     return openPalmDetail(landmarks, aspect).openPalm;
   }
 
+  // ☝️ an index finger held up: index straight with its tip above its
+  // knuckle and well above the wrist; middle, ring and pinky curled. The
+  // thumb may be in or out. Returns the fingertip { x, y } normalised to the
+  // image, or null.
+  function pointingFinger(landmarks, aspect) {
+    if (!landmarks || landmarks.length < 21) return null;
+    const P = toPoints(landmarks, aspect);
+    const palm = dist(P[WRIST], P[MIDDLE[0]]);
+    if (!(palm > 1e-4)) return null;
+    if (!fingerExtended(P, INDEX)) return null;
+    if (!fingerFolded(P, MIDDLE) || !fingerFolded(P, RING) || !fingerFolded(P, PINKY)) return null;
+    const tip = P[INDEX[3]];
+    if (!(tip[1] < P[INDEX[0]][1] - palm * 0.5 && tip[1] < P[WRIST][1] - palm)) return null;
+    return { x: landmarks[INDEX[3]].x, y: landmarks[INDEX[3]].y };
+  }
+
   // 👋 a hand that could be waving: at least three of the four fingers
   // straight and the fingertips above the wrist (a wave tilts the hand, so
   // this is looser than isOpenPalm). Returns { x, palm } in aspect-corrected
@@ -487,7 +503,7 @@
   }
 
   const api = {
-    isShaka, shakaDetail, isThumbsUp, thumbsUpDetail, isOpenPalm, openPalmDetail, wavingHand, WaveDetector, GestureGate,
+    isShaka, shakaDetail, isThumbsUp, thumbsUpDetail, isOpenPalm, openPalmDetail, pointingFinger, wavingHand, WaveDetector, GestureGate,
     resampleMask, dilateMask, maxInto,
     RoomModel, Transition,
   };

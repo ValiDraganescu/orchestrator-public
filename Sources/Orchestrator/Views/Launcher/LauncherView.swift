@@ -18,6 +18,7 @@ struct LauncherView: View {
     let onActivate: (LauncherRow, Bool) -> Void
 
     static let size = CGSize(width: 720, height: 474)
+    static let cornerRadius: CGFloat = 20
 
     var body: some View {
         VStack(spacing: 0) {
@@ -36,8 +37,8 @@ struct LauncherView: View {
             footer
         }
         .frame(width: Self.size.width, height: Self.size.height)
-        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .glassPanel(cornerRadius: 20)
+        .clipShape(RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous))
+        .glassPanel(cornerRadius: Self.cornerRadius)
     }
 
     private var results: some View {

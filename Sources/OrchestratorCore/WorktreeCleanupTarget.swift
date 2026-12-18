@@ -6,7 +6,7 @@ import Foundation
 /// `.sheet(item:)` needs `Identifiable`, so it's keyed on the path.
 /// Lives in Core because `TerminalStore.worktreeCleanupTarget` is the
 /// hoisted state property V1 binds the sheet to.
-public struct WorktreeCleanupTarget: Identifiable, Equatable {
+public struct WorktreeCleanupTarget: Identifiable, Equatable, Sendable {
     public let worktreePath: String
     /// nil for a detached HEAD: there's no branch to merge or delete.
     public let branch: String?

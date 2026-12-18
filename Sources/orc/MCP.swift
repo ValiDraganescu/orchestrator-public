@@ -197,6 +197,65 @@ actor MCPServer {
                         "position": .object(["type": .string("string"), "enum": .array([.string("end"), .string("front")])]),
                     ]),
                  ])),
+            Tool(name: "tracked_issue_add",
+                 description: "Track an issue you identified, in the Issues tool window beside your terminal (this conversation's own list, not the project's Issues tracker). Use these tracked_issue_* tools whenever the user asks you to track issues (\"track the issues\", \"keep a list of what you find\"), and keep each issue's status current as you work: new (found), discussed (talked through with the user, the way forward agreed or set aside), in_progress (you are working on it now), done (fixed or closed). Pass one issue as title (+ detail, location like path/file.swift:42, status) or several at once as issues: [{title, detail?, location?, status?}]. Each gets a number (#n) to refer to it by. Returns the whole list.",
+                 inputSchema: .object([
+                    "type": .string("object"),
+                    "properties": .object([
+                        "title": .object(["type": .string("string"), "description": .string("One line naming the issue.")]),
+                        "detail": .object(["type": .string("string"), "description": .string("What is wrong and why it matters, in a few sentences.")]),
+                        "location": .object(["type": .string("string"), "description": .string("Where it is: path/to/file.swift:42, a screen, an endpoint.")]),
+                        "status": trackedIssueStatusSchema,
+                        "issues": .object([
+                            "type": .string("array"),
+                            "items": .object([
+                                "type": .string("object"),
+                                "properties": .object([
+                                    "title": .object(["type": .string("string")]),
+                                    "detail": .object(["type": .string("string")]),
+                                    "location": .object(["type": .string("string")]),
+                                    "status": trackedIssueStatusSchema,
+                                ]),
+                                "required": .array([.string("title")]),
+                            ]),
+                        ]),
+                        "terminal": .object(["type": .string("string"), "description": .string("Another agent terminal's list (UUID, title or name:<8hex>); omit for your own.")]),
+                    ]),
+                 ])),
+            Tool(name: "tracked_issue_update",
+                 description: "Change a tracked issue: its status (new, discussed, in_progress, done), note (what was decided, or how it was fixed), title, detail or location. Mark an issue discussed once you and the user have talked it through, in_progress when you start working on it, done once it is fixed or closed. `numbers` changes the status / note of several at once. An empty string clears detail, location or note. Returns the whole list.",
+                 inputSchema: .object([
+                    "type": .string("object"),
+                    "properties": .object([
+                        "number": .object(["type": .string("integer")]),
+                        "numbers": .object(["type": .string("array"), "items": .object(["type": .string("integer")])]),
+                        "status": trackedIssueStatusSchema,
+                        "note": .object(["type": .string("string")]),
+                        "title": .object(["type": .string("string")]),
+                        "detail": .object(["type": .string("string")]),
+                        "location": .object(["type": .string("string")]),
+                        "terminal": .object(["type": .string("string")]),
+                    ]),
+                 ])),
+            Tool(name: "tracked_issues",
+                 description: "Read the issues tracked in your Issues tool window (number, title, status, detail, location, note) and the count per status. `status` narrows the list. The user can change a status or remove an issue from the window, so read it again before reporting on them.",
+                 inputSchema: .object([
+                    "type": .string("object"),
+                    "properties": .object([
+                        "status": trackedIssueStatusSchema,
+                        "terminal": .object(["type": .string("string")]),
+                    ]),
+                 ])),
+            Tool(name: "tracked_issue_remove",
+                 description: "Remove a tracked issue (one that turned out not to be an issue, or a duplicate). A fixed one is marked done instead. Numbers are never reused.",
+                 inputSchema: .object([
+                    "type": .string("object"),
+                    "properties": .object([
+                        "number": .object(["type": .string("integer")]),
+                        "numbers": .object(["type": .string("array"), "items": .object(["type": .string("integer")])]),
+                        "terminal": .object(["type": .string("string")]),
+                    ]),
+                 ])),
             Tool(name: "rename_terminal",
                  description: "Set a terminal's sidebar title.",
                  inputSchema: .object([
@@ -220,12 +279,31 @@ actor MCPServer {
                  description: "List all terminals with whether they currently have a Claude instance subscribed for messages.",
                  inputSchema: .object(["type": .string("object"), "properties": .object([:])])),
             Tool(name: "create_worktree",
-                 description: "Provision a fresh git worktree forked off the project's default branch, fully seeded with .mcp.json / .claude/ (so a Claude spawned inside it has the orchestrator MCP server and skills). One server-side transaction: `git worktree add` + ProjectInitializer + node-PM detection. `hint` is an optional slug fragment for the branch name. `base` optionally overrides the fork point; when omitted it defaults to the project's configured default branch. The base branch is first brought up to date with its remote (fetch + fast-forward only; local commits are never touched). Returns `{ worktree_path, branch, base, base_sync, base_up_to_date, node_install_prefix }` — `base_sync` says what the sync did; `base_up_to_date` is false when the base could not be updated (diverged from the remote, blocked by uncommitted changes, or the fetch failed) and the worktree was forked from the local branch anyway; `worktree_path` is an absolute path ready to pass as `new_agent_terminal`'s `cwd`; `node_install_prefix` is `\"pnpm install\"` / `\"yarn install\"` / `\"npm install\"` or null. On a known failure the result is instead `{ error, message }` where `error` is one of `default_branch_unset` (no default branch configured), `default_branch_stale` (configured branch no longer exists locally), or `worktree_create_failed` (git or init failed) — check for an `error` key before using the result.",
+                 description: "Provision a fresh git worktree forked off the project's default branch, fully seeded with .mcp.json / .claude/ (so a Claude spawned inside it has the orchestrator MCP server and skills). One server-side transaction: `git worktree add` + ProjectInitializer + node-PM detection. `hint` is an optional slug fragment for the branch name. `base` optionally overrides the fork point (a manager integrating its workers passes its own branch); when omitted it defaults to the project's configured default branch. The base branch is first brought up to date with its remote (fetch + fast-forward only; local commits are never touched); a local branch with no upstream that the remote never had is forked as it is. Returns `{ worktree_path, branch, base, base_sync, base_sync_message, base_up_to_date, node_install_prefix }` — `base_sync` is a code: `no_upstream` (no remote branch to sync with, e.g. a local manager branch), `up_to_date`, `fast_forwarded`, `local_ahead`, `diverged`, `blocked` or `fetch_failed`, and `base_sync_message` says it in a sentence; `base_up_to_date` is false only for `diverged`, `blocked` and `fetch_failed`, where the worktree was forked from the local branch anyway; `worktree_path` is an absolute path ready to pass as `new_agent_terminal`'s `cwd`; `node_install_prefix` is `\"pnpm install\"` / `\"yarn install\"` / `\"npm install\"` or null. On a known failure the result is instead `{ error, message }` where `error` is one of `default_branch_unset` (no default branch configured), `default_branch_stale` (configured branch no longer exists locally), or `worktree_create_failed` (git or init failed) — check for an `error` key before using the result.",
                  inputSchema: .object([
                     "type": .string("object"),
                     "properties": .object([
                         "hint": .object(["type": .string("string")]),
                         "base": .object(["type": .string("string")]),
+                    ]),
+                 ])),
+            Tool(name: "remove_worktree",
+                 description: "Remove a linked worktree of this project once its work is merged, e.g. a worker's after you merged its branch into yours. Never discards work: refuses the project's main checkout, a path git doesn't list as this project's worktree (or one outside <project>-worktrees/ and .claude/worktrees/), uncommitted changes, and, with `merged_into`, a worktree whose branch is not an ancestor of that branch (`git merge-base --is-ancestor`). Closes the terminals and runs still working in it first (not your own: removing the checkout you work in is refused), then `git worktree remove`, and with `delete_branch: true` deletes its branch with `git branch -d` (never -D), run where `merged_into` is checked out, else in your checkout, so git itself checks the merge again. Also drops what create_worktree recorded for it. Returns `{ removed_worktree, branch, branch_deleted, closed_terminals, folder_left_behind, merged_into?, branch_error?, note? }` (`branch_error` when the worktree is gone but git refused to delete the branch), or `{ error, message }` with `error` one of `not_a_worktree`, `main_checkout`, `dirty`, `not_merged`, `remove_failed`.",
+                 inputSchema: .object([
+                    "type": .string("object"),
+                    "properties": .object([
+                        "worktree_path": .object(["type": .string("string"), "description": .string("Absolute path of the worktree (create_worktree's worktree_path).")]),
+                        "delete_branch": .object(["type": .string("boolean"), "description": .string("Also delete the worktree's branch with git branch -d.")]),
+                        "merged_into": .object(["type": .string("string"), "description": .string("Refuse unless the worktree's branch is merged into this branch (usually your own).")]),
+                    ]),
+                    "required": .array([.string("worktree_path")]),
+                 ])),
+            Tool(name: "project_settings",
+                 description: "This project's settings that agents follow: `worker_integration` — what a manager does with a worker's worktree branch once it accepts the result: `handoff` (default: report the worktree path and branch to the user, merging is their call) or `merge-into-manager` (merge it into your own branch in your own checkout, remove the worker's worktree and branch with remove_worktree, run the project's gates there) — and `default_branch` (what create_worktree forks from without a `base`). Pass `worker_integration` only when the user asks you to change it. Returns `{ project_root, worker_integration, default_branch }`.",
+                 inputSchema: .object([
+                    "type": .string("object"),
+                    "properties": .object([
+                        "worker_integration": .object(["type": .string("string"), "enum": .array([.string("handoff"), .string("merge-into-manager")])]),
                     ]),
                  ])),
             Tool(name: "send_message",
@@ -458,7 +536,7 @@ actor MCPServer {
                     "required": .array([.string("id")]),
                  ])),
             Tool(name: "doctor",
-                 description: "Check everything Orchestrator leans on — CLIs (git, gh, claude, grok, node/pnpm, jq), on-device models, integrations (keychain secrets + reachability), permissions and local services — and report what is installed, logged in, missing or degraded, with the fix for each. Call it when the user asks whether things are set up, or before a feature that needs an external tool. Relay `message` verbatim; `checks[]` has the detail (`status` ok | attention | missing | off, `impact`, `fix`, `needed_by`). `feature` limits the run to checks a feature needs (e.g. `pull-requests`).",
+                 description: "Check everything Orchestrator leans on — CLIs (git, gh, claude, grok, node/pnpm, and the ffmpeg / ffprobe / uv the app ships), on-device models, integrations (keychain secrets + reachability), permissions and local services — and report what is installed, logged in, missing or degraded, with the fix for each. Call it when the user asks whether things are set up, or before a feature that needs an external tool. Relay `message` verbatim; `checks[]` has the detail (`status` ok | attention | missing | off, `impact`, `fix`, `needed_by`). `feature` limits the run to checks a feature needs (e.g. `pull-requests`).",
                  inputSchema: .object([
                     "type": .string("object"),
                     "properties": .object(["feature": .object(["type": .string("string")])]),
@@ -522,6 +600,12 @@ actor MCPServer {
             if let t = args["text"]?.stringValue { cmdArgs["text"] = AnyCodable(t) }
             if let p = args["position"]?.stringValue, !p.isEmpty { cmdArgs["position"] = AnyCodable(p) }
             return await relay(cmd: "queue_prompt", args: cmdArgs)
+        case "tracked_issues", "tracked_issue_add", "tracked_issue_update", "tracked_issue_remove":
+            // Passed through whole: the app checks every argument and
+            // refuses one it doesn't know, so nothing is dropped here.
+            var cmdArgs: [String: AnyCodable] = args.mapValues { AnyCodable($0.anyValue) }
+            cmdArgs["from"] = AnyCodable(sessionID.uuidString)
+            return await relay(cmd: name, args: cmdArgs)
         case "rename_terminal":
             guard let id = args["id"]?.stringValue,
                   let nm = args["name"]?.stringValue else {
@@ -543,6 +627,19 @@ actor MCPServer {
             // worktree's owner (the worktree picker nests it there).
             cmdArgs["session_id"] = AnyCodable(sessionID.uuidString)
             return await relay(cmd: "create_worktree", args: cmdArgs)
+        case "remove_worktree":
+            guard let path = args["worktree_path"]?.stringValue, !path.isEmpty else { return errorResult("worktree_path required") }
+            var cmdArgs: [String: AnyCodable] = ["worktree_path": AnyCodable(path)]
+            if let d = args["delete_branch"]?.boolValue { cmdArgs["delete_branch"] = AnyCodable(d) }
+            if let m = args["merged_into"]?.stringValue, !m.isEmpty { cmdArgs["merged_into"] = AnyCodable(m) }
+            // Who's asking: the caller's own checkout is never removed, and
+            // `git branch -d` runs there when `merged_into` isn't checked out.
+            cmdArgs["session_id"] = AnyCodable(sessionID.uuidString)
+            return await relay(cmd: "remove_worktree", args: cmdArgs)
+        case "project_settings":
+            var cmdArgs: [String: AnyCodable] = [:]
+            if let w = args["worker_integration"]?.stringValue, !w.isEmpty { cmdArgs["worker_integration"] = AnyCodable(w) }
+            return await relay(cmd: "project_settings", args: cmdArgs)
         case "send_message":
             guard let to = args["to"]?.stringValue,
                   let type = args["type"]?.stringValue,
@@ -989,6 +1086,12 @@ extension MCP.Value {
     }
 }
 
+/// The status of a tracked issue (`tracked_issue_*`).
+private let trackedIssueStatusSchema: MCP.Value = .object([
+    "type": .string("string"),
+    "enum": .array([.string("new"), .string("discussed"), .string("in_progress"), .string("done")]),
+])
+
 /// Shared input schema for create_reminder / update_reminder.
 private func reminderFieldsSchema(required: [String]) -> MCP.Value {
     let str: MCP.Value = .object(["type": .string("string")])
@@ -1067,13 +1170,13 @@ func skillInstructions(sessionID: UUID) -> String {
     Your Orchestrator session id is \(sessionID.uuidString).
 
     You have tools to:
-      • Inspect and manage terminals in the Orchestrator tree (list_terminals, new_agent_terminal, close_terminal, rename_terminal, select_terminal, compact_terminal — types `/compact` into a Claude terminal, yours or a worker's, and notifies you when it finishes; queue_prompt — lines up a follow-up prompt for a busy worker, typed in after its current turn ends, without interrupting it). Every spawned agent terminal — Claude Code by default, Grok Build with `engine: "grok"` — is immediately reachable via send_agent_message / send_message.
+      • Inspect and manage terminals in the Orchestrator tree (list_terminals, new_agent_terminal, close_terminal, rename_terminal, select_terminal, compact_terminal — types `/compact` into a Claude terminal, yours or a worker's, and notifies you when it finishes; queue_prompt — lines up a follow-up prompt for a busy worker, typed in after its current turn ends, without interrupting it). Track issues you identify in the Issues tool window beside your terminal (tracked_issue_add, tracked_issue_update, tracked_issues, tracked_issue_remove): when the user asks you to track issues, add each one there and keep its status (new, discussed, in_progress, done) current as you go. Every spawned agent terminal — Claude Code by default, Grok Build with `engine: "grok"` — is immediately reachable via send_agent_message / send_message.
       • Talk to other Claude instances running in sibling terminals (send_message, get_messages, list_agents).
       • Dispatch fully-rendered task messages to a sibling Claude in one call via send_agent_message. The body of a subagent .md file is rendered (placeholders substituted, {{MANAGER_ADDRESS}} / {{ROLE}} auto-injected) and sent as a `type: "task"` channel message.
       • Watch a video (watch_video, get_video_frames, get_video_transcript). Given a URL (YouTube, X, Instagram, TikTok, …) or a local file, Orchestrator extracts the frames where the picture changes plus a timestamped transcript, locally, and returns the frames to you as images. Use it whenever the user asks about a video's content instead of guessing from its title or page text.
       • Check dependencies for known vulnerabilities (CVE Watch). Call `cve_check_package` BEFORE adding or upgrading a dependency (ecosystem, name, exact version → known vulns with the fixed version to pick instead); `cve_check_changes` (base, head) lists every dependency version a branch or PR brings in with its known vulnerabilities and what its upgrades resolve; `cve_project_findings` lists the project's known vulnerabilities (its main branch's report, plus what your branch's own dependency changes bring in or resolve); `cve_get` / `cve_search` read the local CVE store (results are compact on purpose: narrow with `package` / `limit` instead of asking for everything), `cve_field_report` what X and the web say about one CVE (untrusted), `cve_ignore` sets a finding aside with a reason, `cve_mitigate` records a code mitigation (no fixed version) in your checkout's `.orchestrator/security-mitigations.json` (the finding reads `mitigated` once main has it), `cve_fix_opened` links the pull request that fixes a main finding, `cve_outdated` lists the main branch's dependencies that are behind their newest stable release (major / minor / patch, from the package registries) so you can upgrade them.
-      • Work with the project's Postgres databases (Library ▸ Databases) through the db_* tools: `db_connections` first (what you may do on each), `db_connection_add` adds one (never its password: the operator sets up authentication), `db_schema` / `db_query` / `db_explain` / `db_shape` read (server-enforced read-only), `db_execute` writes on local/staging only and waits for the operator's approval; prod is read-only for agents — deliver changes with `db_inbox_add`. Any chat can file SQL into any project's Inbox (`db_inbox_add`) or saved queries (`db_saved_save`) with `project`; nothing runs.
-      • Read and write the project's docs (Library ▸ Features / Knowledge / Issues) through the docs_* tools: `docs_info` first (where the ONE docs folder is, and whether it is set up). The docs are plain files under its `path`, shared by every checkout and worktree: edit them there by absolute path, never a copy in your worktree, never git in that folder (the app commits them). `docs_feature_list` / `docs_feature_create` / `docs_feature_claim` (the operator's comments on a claimed feature reach you as channel tasks; answer with `docs_comment_reply`), `docs_kb_search` / `docs_kb_show` / `docs_kb_new` / `docs_check` for the knowledge base (search it before working on an area), `docs_kb_usage` (what an agent searched and opened there, e.g. a worker you review), `docs_issues` / `docs_issue_thread` for the Issues tracker (only when the operator asks you to work on it), `docs_comments`. `docs_project_tree` lists the project's pages by entry point with the features whose docs mention each (when the profile names a `tree` module). `docs_page_shot` takes a screenshot of a docs page (a design screen, how-it-works.html, a .md) as the app shows it: use it, not your own browser, for docs pages.
+      • Work with the project's Postgres databases (the Databases tool window) through the db_* tools: `db_connections` first (what you may do on each), `db_connection_add` adds one (never its password: the operator sets up authentication), `db_schema` / `db_query` / `db_explain` / `db_shape` read (server-enforced read-only), `db_execute` writes on local/staging only and waits for the operator's approval; prod is read-only for agents — deliver changes with `db_inbox_add`. Any chat can file SQL into any project's Inbox (`db_inbox_add`) or saved queries (`db_saved_save`) with `project`; nothing runs.
+      • Read and write the project's docs (the Features and Knowledge tool windows) through the docs_* tools: `docs_info` first (where the ONE docs folder is, and whether it is set up). The docs are plain files under its `path`, shared by every checkout and worktree: edit them there by absolute path, never a copy in your worktree, never git in that folder (the app commits them). `docs_feature_list` / `docs_feature_create` / `docs_feature_claim` (the operator's comments on a claimed feature reach you as channel tasks; answer with `docs_comment_reply`), `docs_kb_search` / `docs_kb_show` / `docs_kb_new` / `docs_check` for the knowledge base (search it before working on an area), `docs_kb_usage` (what an agent searched and opened there, e.g. a worker you review), `docs_comments`. `docs_project_tree` lists the project's pages by entry point with the features whose docs mention each (when the profile names a `tree` module). `docs_page_shot` takes a screenshot of a docs page (a design screen, how-it-works.html, a .md) as the app shows it: use it, not your own browser, for docs pages.
       • Research the web through Grok (ask_grok). ALWAYS use ask_grok when you need to research anything on the internet (docs, versions, release notes, errors other people hit, comparisons, news, what developers are saying) instead of WebSearch. Grok searches the open web AND X (x.com) and answers with every claim cited, X posts included. Ask one self-contained question with the context Grok needs (it cannot see your files); pass the returned grok_session_id as session_id for a follow-up. WebFetch is still fine for reading one known URL.
       • Generate or edit images through Grok Imagine (grok_image). Describe the image in `prompt`; set `aspect_ratio`, `count` (1–4) and `output_dir` (where the files land, e.g. the project's assets folder); pass `reference_images` (absolute paths) to edit or keep a subject's likeness. The images come back inline so you can look at them.
       • Generate videos through Grok Imagine (grok_video): from a prompt alone (Grok stages the opening frame), from a prompt + `image` (animates it), or with `reference_images` / `last_frame` / `voices` for consistent characters, loops and speech. Set `duration`, `resolution` and `output_dir`. Stills from each video come back inline.
@@ -1095,7 +1198,7 @@ func skillInstructions(sessionID: UUID) -> String {
         If you want another Claude to work on a subtask in parallel (e.g. run tests while you keep editing), call `new_agent_terminal` with a descriptive `name` and `parent_is_self: true`. The new terminal boots Claude Code with the orchestrator channel enabled, starting in your cwd. Then use `send_message` with type="task" to hand it the work. The recipient's `to` can be the name you chose or the returned UUID.
 
       Spawning into an isolated worktree.
-        When a helper must edit files without colliding with your working tree, call `create_worktree` first. It forks a fresh git worktree off the project's default branch and seeds it with `.mcp.json` / `.claude/` so a Claude spawned inside it has this same MCP server and the seeded skills. Pass its returned `worktree_path` as `new_agent_terminal`'s `cwd`. If `node_install_prefix` is non-null, tell the spawned worker to run it before its normal workflow. Check the result for an `error` key (`default_branch_unset` / `default_branch_stale` / `worktree_create_failed`) before using it — on `default_branch_*` ask the user to set the project default branch rather than falling back to another base.
+        When a helper must edit files without colliding with your working tree, call `create_worktree` first. It forks a fresh git worktree off the project's default branch and seeds it with `.mcp.json` / `.claude/` so a Claude spawned inside it has this same MCP server and the seeded skills. Pass its returned `worktree_path` as `new_agent_terminal`'s `cwd`. If `node_install_prefix` is non-null, tell the spawned worker to run it before its normal workflow. Check the result for an `error` key (`default_branch_unset` / `default_branch_stale` / `worktree_create_failed`) before using it — on `default_branch_*` ask the user to set the project default branch rather than falling back to another base. A manager whose project's `project_settings` says `worker_integration: merge-into-manager` passes its own branch as `base`, merges each accepted worker branch into its own branch, and removes the worker's worktree with `remove_worktree` (the `orc-delegate` skill has the steps).
 
       Messaging addresses.
         `to` accepts either a session UUID or a terminal name (sidebar title). Any terminal in the project can message any other, across worktrees — peer-to-peer, no manager-relay required. A UUID (or a `name:<8hex>` address) always reaches exactly that terminal. A name resolves first among your own worktree (everyone spawned into it), subtree and ancestors, and project-wide only if none of those carries it, so your `backend` wins over another manager's `backend`. Orchestrator also auto-bumps colliding sidebar titles (`backend` → `backend-2`), so the name you requested at spawn may differ from the actual displayTitle; keep the UUID returned by `new_agent_terminal` as the canonical handle.

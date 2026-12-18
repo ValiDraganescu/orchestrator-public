@@ -13,7 +13,7 @@ lists X drafts. Chrome and Firefox (128+).
 Press **Learn room** and lean left and right for a few seconds. Hold 🤙,
 👍 or an open palm ✋, or wave bye 👋, and you dissolve out of your camera into the empty room. The others
 see the room, you stay in the call. Hold any again (or **Come back**,
-⌥⇧V) to return. Each gesture can be switched off on the card. Tick 🐟 and tropical fish swim across your camera, some in front of you, some behind. Everything runs locally with bundled MediaPipe models; see
+⌥⇧V) to return. Each gesture can be switched off on the card. Tick 🐟 and tropical fish swim across your camera, some in front of you, some behind. Tick 🌊 and the Orchestrator's Sea Floor wallpaper is your background, live (needs the Orchestrator app installed). Everything runs locally with bundled MediaPipe models; see
 `src/vanish/CLAUDE.md`.
 
 **Photo Cam** (Chrome, every site): while a site uses your camera, a

@@ -215,8 +215,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let parts = Renderer.parts(width: Int(w.drawableSize.width), height: Int(w.drawableSize.height), covers: covers)
             let showing = parts.show.reduce(0) { $0 + $1.width * $1.height }
             let share = Double(showing) / Double(w.drawableSize.width * w.drawableSize.height)
-            // Next to nothing shows (a strip along a window's edge, the menu bar): a few frames a second, whole.
-            if share < 0.20, w.steady >= 2 { w.slow = share < 0.06 ? 1 : 5; changed = true; continue }
+            // Next to nothing shows (a strip along a window's edge, the menu bar): it stands still till more does.
+            if share < 0.20, w.steady >= 2 { w.slow = 0; changed = true; continue }
             if share < 0.20 { continue }
             // (not worth it for a small window, nor for a desktop cut into very many pieces)
             if coverLog { fputs("covers \(w.drawableSize) \(covers.map { "\($0.x),\($0.y) \($0.width)x\($0.height)" }) showing \(Double(showing) / Double(w.drawableSize.width * w.drawableSize.height)) \(parts.show.count) \(parts.hide.count)\n", stderr) }

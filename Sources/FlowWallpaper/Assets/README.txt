@@ -20,5 +20,9 @@ turtle grass, neptune grass, feather seaweed, sargassum, a red seaweed, cactus s
 fish0.mesh: the neon tetra, made by make_fish.py (numpy only); its colours are painted by the shader.
 reef1 .. reef7 (.mesh): the reef fish, made by make_reef.py (numpy only), painted by the shader too: blue tang, clownfish,
 yellow tang, powder blue tang, regal angelfish, bicolor angelfish, raccoon butterflyfish.
+reef8.mesh: the hunter, a great barracuda, from make_reef.py too (its kind inside the mesh is 9: 8 is the tackle's).
 Run it as: python make_plants.py <this folder>. It prints each plant's height, which SeabedScene.plantHeights repeats.
 tackle0 .. tackle3 (.mesh): the fishing tackle (bobber, line, hook with its shot, worm), made by make_tackle.py (numpy only).
+seahorse0.mesh: the sea horse, made by make_seahorse.py (our own).
+plant7.stipes: the kelp's stipes' and blades' middle lines, written by make_plants.py with plant7.mesh (for SeaHorses.swift).
+crab0.mesh: the crab, made by make_crab.py (numpy only), painted by the shader too (its kind inside the mesh is 10).

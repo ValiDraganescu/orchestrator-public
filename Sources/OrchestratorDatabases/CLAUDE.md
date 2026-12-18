@@ -1,6 +1,6 @@
-# Library ▸ Databases (Postgres explorer)
+# The Databases tool window (Postgres explorer)
 
-A per-project Postgres explorer in the project's Library shelf, plus a dedicated DB agent (graduated from the Lab on 2026-10-23). Design: https://claude.ai/artifact/VFSbXCwrKRi2htePF6DwzZ (screens 1–6 + the DB agent note).
+A per-project Postgres explorer in the Databases tool window (the ribbon at the right of the Projects content pane), plus a dedicated DB agent (graduated from the Lab on 2026-10-23). Design: https://claude.ai/artifact/VFSbXCwrKRi2htePF6DwzZ (screens 1–6 + the DB agent note).
 
 ## Rules (the product decisions)
 
@@ -59,7 +59,7 @@ The UI (tree, console + write guard, results grid, table browse, saved queries +
 
 ## Persistence
 
-`databases.sqlite` (rows scoped by project id): connections, query presets, query versions (every change of a saved query file, never pruned), Inbox, approvals (pending ones from a previous run become `expired` at launch), captures + readings, findings, console history. Passwords never: Keychain service `com.orchestrator.database-password`, account = connection id. Navigation inside the Databases item is per project (`DatabaseWorkspace`, in-memory); the Library selection itself is `ProjectSelection.databases`, persisted with the project.
+`databases.sqlite` (rows scoped by project id): connections, query presets, query versions (every change of a saved query file, never pruned), Inbox, approvals (pending ones from a previous run become `expired` at launch), captures + readings, findings, console history. Passwords never: Keychain service `com.orchestrator.database-password`, account = connection id. Navigation inside the Databases item is per project (`DatabaseWorkspace`, in-memory); which tool window is open is app-wide (`ToolWindow`, `@AppStorage` `toolWindow.open`, `Sources/Orchestrator/Views/Projects/ToolWindows/CLAUDE.md`).
 
 ## Findings + captures (`Findings/`, `Store/DatabaseExplorerStore+Captures.swift`)
 

@@ -26,6 +26,9 @@ struct NewAgentPane: View {
     /// Probed in `.task` (the probe may resolve the login-shell PATH).
     @State private var availability: [AgentAvailability] = []
     @State private var presets: Set<String> = []
+    /// The picked local model whose server doesn't answer (probed in
+    /// `.task`): Start waits for it.
+    @State private var serverDown: LocalModel?
 
     var body: some View {
         VStack(alignment: .leading, spacing: AppShellTokens.paddingM) {
@@ -37,11 +40,11 @@ struct NewAgentPane: View {
             }
             .controlSize(.small)
             if engine == .claude {
-                ClaudeLaunchOptionsControls(options: $launchOptions.options)
+                ClaudeLaunchOptionsControls(options: $launchOptions.options, model: model)
                     .controlSize(.small)
             }
             HStack {
-                if let reason = status(engine)?.reason {
+                if let reason = status(engine)?.reason ?? serverDownReason {
                     Text(reason)
                         .scaledFont(.system(size: 10))
                         .foregroundStyle(.orange)
@@ -49,6 +52,7 @@ struct NewAgentPane: View {
                 }
                 Spacer()
                 Button("Start \(engine.shortLabel)") { start(current) }
+                    .disabled(serverDownReason != nil)
                     .keyboardShortcut(.defaultAction)
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)
@@ -80,10 +84,30 @@ struct NewAgentPane: View {
             availability = AgentAvailability.checkAll(for: root)
             presets = Set(NewAgentSheet.presetNames(projectRoot: root.cwd))
         }
+        // The local model's server, asked every 2 s while it is down, so
+        // Start comes back as soon as the server is up.
+        .task(id: model) {
+            serverDown = nil
+            await Task.detached { LocalModels.reload() }.value
+            // A model the app starts needs no server up front.
+            guard engine == .claude, let local = LocalModels.named(model), !local.isManaged else { return }
+            while !Task.isCancelled {
+                let up = await local.isUp()
+                if Task.isCancelled { return }
+                serverDown = up ? nil : local
+                if up { return }
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+            }
+        }
     }
 
     private var current: AgentLaunchConfig {
         AgentLaunchConfig(engine: engine, model: model, effort: effort)
+    }
+
+    private var serverDownReason: String? {
+        guard engine == .claude, let serverDown, serverDown.name == model else { return nil }
+        return "No server at \(serverDown.baseURL). Start the local model first."
     }
 
     private func status(_ engine: AgentEngine) -> AgentAvailability? {

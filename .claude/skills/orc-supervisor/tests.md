@@ -20,4 +20,4 @@ One `## <slice>` section per slice, and under it one line per edge case:
 
 Write the edge-case tests only when the user asks, for the cases they name, or for all of them when they say so. Tick each line (`- [x]`) once its test exists and passes, and name the test file after the line.
 
-It shows as the feature's Edge cases tab in Library ▸ Features. When you report a slice, and when the feature is ready to merge, say how many cases wait in it.
+It shows as the feature's Edge cases tab in the Features tool window. When you report a slice, and when the feature is ready to merge, say how many cases wait in it.

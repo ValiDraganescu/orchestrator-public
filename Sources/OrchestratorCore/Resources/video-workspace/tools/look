@@ -1,0 +1,29 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["numpy", "pillow"]
+# ///
+"""See the finished video at moments, as it will be, without rendering it: look PROJECT T[,T…] [--scene NAME] [--width PX]
+
+T is seconds of the finished video (with --scene, seconds of that scene: 0 is its start). Drawn by the app's engine (layers, placement, transitions, effects, text),
+straight from edit.json, in about a second. Prints a labelled sheet's path: open it with the Read tool.
+At most 8 moments a sheet keeps text readable. Use it after every change to layers, placement or timing."""
+import argparse, shutil, lib
+p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+p.add_argument("project"); p.add_argument("at"); p.add_argument("--scene"); p.add_argument("--width", type=int, default=960); p.add_argument("--columns", type=int, default=2)
+o = p.parse_args()
+d, edit = lib.load_edit(o.project)
+orc = lib.engine() or lib.die("this app has no video engine yet (`$ORCHESTRATOR_BIN video` is missing): tell the user the app needs updating")
+ts = [float(t) for t in o.at.split(",") if t.strip()]
+shift = lib.scene_span(lib.edit_map(d), o.scene)["start"] if o.scene else 0
+labels = {round(t + shift, 3): (f"{o.scene} {lib.clock(t)} ({lib.clock(t + shift)})" if o.scene else lib.clock(t)) for t in ts}
+ts = [round(t + shift, 3) for t in ts]
+folder = lib.CACHE / "look" / d.name; shutil.rmtree(folder, ignore_errors=True); folder.mkdir(parents=True)
+r = lib.run([orc, "video", "frame", d / "edit.json", "--at", ",".join(f"{t:.3f}" for t in ts), "--width", o.width, "--out", folder])
+for line in r.stdout.splitlines():
+    if line.startswith("warning"): print(line)
+files = [line for line in r.stdout.splitlines() if line.endswith(".png")]
+for n in range(0, len(ts), 8):
+    part = list(zip(files, ts))[n:n + 8]
+    out = folder / f"look-{part[0][1]:.2f}-{part[-1][1]:.2f}.jpg"
+    print(lib.sheet([(f, 0, labels[t]) for f, t in part], out, o.columns, o.width))

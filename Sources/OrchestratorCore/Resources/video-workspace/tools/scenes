@@ -1,0 +1,125 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = []
+# ///
+"""A video's scenes: scenes PROJECT | scenes add PROJECT NAME [--after NAME] [--note TEXT] | scenes split PROJECT NAME@CLIP…
+
+With no command, lists them: where each is in the video, its clips and layers, its note.
+add: a new, empty scene (scenes/NAME.json), last or after another.
+split: makes a video without scenes into scenes, each starting at a clip of edit.json (counted from 1; the first
+at 1): `scenes split demo intro@1 signup@6 phone@11 ending@16`. Each scene gets its clips and the layers that
+start and end inside it, their times then counted from the scene's start; layers across scenes (music, a logo, a
+ticker, the host's camera) stay in edit.json, over the whole video. Blurs stay in edit.json (they are about the
+recording, wherever it shows). Checks that every clip and layer is where it was, and says what isn't."""
+import argparse, json, sys, lib
+
+p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+p.add_argument("command", nargs="?", default="list", help="list, add or split (or the project, to list)")
+p.add_argument("rest", nargs="*")
+p.add_argument("--after"); p.add_argument("--note", default="")
+o = p.parse_args()
+if o.command not in ("list", "add", "split"): o.rest.insert(0, o.command); o.command = "list"
+if not o.rest: lib.die("which video? scenes PROJECT")
+d, edit = lib.load_edit(o.rest[0])
+f = d / "edit.json"
+raw = json.loads(f.read_text())            # as written (relative sources), to write back
+
+def show():
+    m = lib.edit_map(d)
+    if not m["scenes"]:
+        print(f"{d.name} has no scenes: {len(m['clips'])} clips, {lib.clock(m['duration'])}. `scenes split` makes some."); return
+    for s in m["scenes"]:
+        print(f"{s['n']:>2} {s['name']:<16} {lib.clock(s['start'])}–{lib.clock(s['end'])} ({s['end'] - s['start']:.1f} s)  "
+              f"{s['clips']} clip{'' if s['clips'] == 1 else 's'}, {s['layers']} layer{'' if s['layers'] == 1 else 's'}  {s['file']}" + (f"  — {s['note']}" if s.get("note") else ""))
+    top = [l for l in m["layers"] if l["scene"] is None]
+    print(f"   whole video: {len(top)} layers in edit.json ({', '.join(l['label'] for l in top[:6])}{'…' if len(top) > 6 else ''}), {lib.clock(m['duration'])} in all")
+    for w in m["warnings"]: print("warning:", w)
+
+if o.command == "list": show(); sys.exit()
+
+if o.command == "add":
+    if len(o.rest) != 2: lib.die("scenes add PROJECT NAME")
+    name = o.rest[1]
+    if not name.replace("-", "").replace("_", "").isalnum() or not name.isascii(): lib.die("a scene's name is a file name: letters, digits, - and _")
+    if "scenes" not in raw:
+        if raw.get("clips"): lib.die(f"{d.name} has no scenes yet and has clips: `scenes split` it first")
+        raw["scenes"] = []; raw.pop("clips", None)
+    if name in raw["scenes"]: lib.die(f"{name} is already a scene")
+    if lib.scene_path(d, name).exists(): lib.die(f"{lib.scene_path(d, name)} exists: add its name to edit.json's scenes instead")
+    at = raw["scenes"].index(o.after) + 1 if o.after else len(raw["scenes"])
+    if o.after and o.after not in raw["scenes"]: lib.die(f"no scene {o.after!r}")
+    raw["scenes"].insert(at, name)
+    lib.save_scene(d, name, {"note": o.note, "clips": [], "layers": []})
+    f.write_text(json.dumps(raw, indent=2, ensure_ascii=False) + "\n")
+    print(f"scene {at + 1} {name}: {lib.scene_path(d, name)}"); show(); sys.exit()
+
+# split
+if "scenes" in raw: lib.die(f"{d.name} already has scenes ({', '.join(raw['scenes'])})")
+plan = []
+for arg in o.rest[1:]:
+    name, _, clip = arg.partition("@")
+    if not clip.isdigit() or not name: lib.die(f"{arg}: NAME@CLIP, like intro@1")
+    if not name.replace("-", "").replace("_", "").isalnum() or not name.isascii(): lib.die(f"{name}: letters, digits, - and _")
+    plan.append((name, int(clip)))
+clips = raw.get("clips", [])
+if not plan or plan[0][1] != 1: lib.die("the first scene starts at clip 1: intro@1 …")
+starts = [c for _, c in plan]
+if starts != sorted(set(starts)) or starts[-1] > len(clips): lib.die(f"scene starts must go up, between 1 and {len(clips)}")
+if len({n for n, _ in plan}) != len(plan): lib.die("two scenes have the same name")
+
+before = lib.edit_map(d)
+bc = before["clips"]
+ends = []                                  # each scene's span in the video as it is: its first clip to its last clip's end
+for k, (name, first) in enumerate(plan):
+    last = (plan[k + 1][1] - 1) if k + 1 < len(plan) else len(clips)
+    start = bc[first - 1]["at"]
+    end = before["duration"] if k + 1 == len(plan) else bc[last - 1]["at"] + bc[last - 1]["length"]
+    ends.append((name, first, last, start, end))
+
+def home(layer):
+    """The scene a layer starts and ends in, or None."""
+    if layer["from"] is None: return None
+    for name, first, last, start, end in ends:
+        if layer["from"] >= start - 0.001 and layer["to"] <= end + 0.001: return (name, first, start)
+    return None
+
+def moved(at, first, start):
+    if at is None or isinstance(at, (int, float)): return round((at or 0) - start, 3)
+    if "clip" in at: return {**at, "clip": at["clip"] - first + 1}
+    return at                              # a moment of a recording: found in the scene
+
+scenes = {name: {"note": "", "clips": clips[first - 1:last], "layers": []} for name, first, last, _, _ in ends}
+top = []
+for layer, where in zip(raw.get("layers", []), before["layers"]):
+    h = home(where)
+    if h and not (layer.get("follow") and "dur" not in layer):
+        name, first, start = h
+        scenes[name]["layers"].append({**layer, "at": moved(layer.get("at"), first, start)})
+    else:
+        at = layer.get("at")
+        if isinstance(at, dict) and "clip" in at:   # a clip of the whole edit: now a clip of a scene
+            for name, first, last, _, _ in ends:
+                if first <= at["clip"] <= last: layer = {**layer, "at": {"scene": name, "clip": at["clip"] - first + 1, "offset": at.get("offset", 0)}}
+        top.append(layer)
+
+for name, s in scenes.items():
+    if not s["layers"]: del s["layers"]
+    lib.save_scene(d, name, s)
+raw.pop("clips", None); raw["scenes"] = [n for n, _ in plan]; raw["layers"] = top
+f.write_text(json.dumps(raw, indent=2, ensure_ascii=False) + "\n")
+
+after = lib.edit_map(d)
+wrong = [f"clip {a['n']}: at {a['at']} before, {b['at']} now" for a, b in zip(bc, after["clips"]) if abs(a["at"] - b["at"]) > 0.002]
+order = {}                                 # the layers as they were, by where they went
+for k, layer in enumerate(before["layers"]):
+    order.setdefault((layer["kind"], layer["label"], layer["from"], layer["to"]), []).append(k + 1)
+now = {(l["kind"], l["label"], l["from"], l["to"]) for l in after["layers"]}
+wrong += [f"layer {n[0]} ({key[1]}) is not at {key[2]}–{key[3]} any more" for key, n in order.items() if key not in now]
+if abs(before["duration"] - after["duration"]) > 0.002: wrong.append(f"length {before['duration']} before, {after['duration']} now")
+show()
+if wrong:
+    print("NOT THE SAME (go back with git checkout -- projects/%s, or fix these):" % d.name)
+    for w in wrong: print("  " + w)
+    sys.exit(1)
+print(f"the video is the same: every clip and layer where it was, {lib.clock(after['duration'])}")

@@ -164,6 +164,8 @@ private struct FileTreeRows: View {
                         .contextMenu {
                             NewItemMenuItems(model: model, folder: model.rootPath)
                             Divider()
+                            Button("Reload from Disk") { model.reloadFromDisk(model.rootPath) }
+                            Divider()
                             FileTreeFilterToggles()
                         }
                 }
@@ -357,6 +359,11 @@ private struct FileTreeRow: View {
             let pb = NSPasteboard.general
             pb.clearContents()
             pb.setString(targets.joined(separator: "\n"), forType: .string)
+        }
+        if node.isDirectory {
+            // The tree never watches inside a git-ignored folder
+            // (`CheckoutWatcher`): this brings one up to date.
+            Button("Reload from Disk") { model.reloadFromDisk(node.path) }
         }
         if options.allowsDelete {
             NewItemMenuItems(model: model, folder: FileTreeModel.folder(for: node))

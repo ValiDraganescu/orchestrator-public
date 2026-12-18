@@ -1,0 +1,6 @@
+{
+  "name": "my-model-local",
+  "port": 8088,
+  "contextWindow": 131072,
+  "slots": 2
+}

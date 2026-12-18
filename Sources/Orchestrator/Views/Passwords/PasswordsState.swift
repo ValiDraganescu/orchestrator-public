@@ -45,6 +45,8 @@ final class PasswordsSelectionState: ObservableObject {
     /// Drives the CSV import sheet. Toggled by the sidebar import
     /// action; the sheet itself lives on `PasswordsDetail`.
     @Published var showCSVImport: Bool = false
+    /// Passwords ▸ ⊕ ▸ Vault Encryption… (`VaultEncryptionSheet`).
+    @Published var showVaultEncryption: Bool = false
 
     /// The attachment open in the viewer beside each entry, per entry (the
     /// place): coming back to an entry shows the file it had open. The

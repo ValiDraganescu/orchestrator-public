@@ -14,8 +14,9 @@ Lets any Orchestrator-managed Claude actually look at a video. Engine in `Source
   4. crv runs on the local file and reads the sidecar as "the video's own subtitles". It gets `--no-transcribe` when there is nothing to read, so it never asks for Whisper.
   5. `patchManifest` puts the real source + `title:` back and rewrites the transcript note to say where the words came from (platform captions / the file's subtitles / "transcribed locally by Parakeet TDT 0.6B v2" / why there are none).
 - **Runtime (`VideoWatchRuntime`)**: provisioned on the first call under `<App Support>/<AppSupportNamespace.name>/video-watch/runtime/`, never on the user's PATH.
-  - ffmpeg: `nix build nixpkgs#ffmpeg-headless.bin --out-link …` (a GC root; falls back to an ffmpeg on the login PATH).
-  - crv: a uv venv with the **base** package only (pin `VideoWatchRuntime.crvVersion`) (`claude-real-video==<crvVersion>`: Pillow + yt-dlp with bundled deno, ~130 MB). If uv is missing it is nix-built too.
+  - ffmpeg / ffprobe: the app's own (`BundledHelpers`, `Contents/Helpers/bin`; docs/architecture/bundled-tooling.md). Only an unbundled build falls back to an earlier nix out-link, the login PATH, then `nix build nixpkgs#ffmpeg-headless.bin --out-link …`. The shipped ffmpeg has no https: crv and yt-dlp give it local files only.
+  - crv: a venv made by the app's uv with the **base** package only (pin `VideoWatchRuntime.crvVersion`) (`claude-real-video==<crvVersion>`: Pillow + yt-dlp with bundled deno, ~130 MB). Without the app's uv: one on the usual paths, else nix-built.
+  - yt-dlp is upgraded in that venv (`updateYtDlp`, `yt-dlp[default,deno]`; crv asks only `>=`) when `yt-dlp.checked` is a week old, and when the first `yt-dlp -J` (or a YouTube download) fails; the call is retried once if the version changed.
   - A pin change deletes and recreates the venv, because `pip install` never removes old extras.
   - `provision.log` records every step. The app launches with launchd's bare env, so steps run with the login-shell PATH and `NIX_SSL_CERT_FILE` pointed at the nix CA bundle.
 - **Cache (`VideoWatcher`, an actor, never main)**: `analyses/<key>/`, where key = SHA-256 of source (+ size/mtime for files) + language + cookies + every crv option.

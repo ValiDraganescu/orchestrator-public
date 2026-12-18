@@ -3,15 +3,18 @@ import Foundation
 import Network
 
 /// How the link's bytes travel: TLS 1.2 with a pre-shared key per paired
-/// device (`TLS_PSK_WITH_AES_128_GCM_SHA256`) over TCP on the local
-/// network, advertised with Bonjour. Each message is a 4-byte big-endian
-/// length followed by one JSON `LinkEnvelope` (`LinkFrame`).
+/// device over TCP on the local network, advertised with Bonjour. Each
+/// message is a 4-byte big-endian length followed by one JSON
+/// `LinkEnvelope` (`LinkFrame`); after `meta/kex` the body is sealed
+/// (`LinkKeyExchange.swift`).
 ///
 /// No certificates: the pairing QR hands the phone a random 32-byte secret,
 /// and both TLS keys (`LinkSecret.psk`) and the hello proof
 /// (`LinkSecret.helloProof`) derive from it. Anyone without a paired secret
 /// can't finish the handshake. (WebSocket on top of TLS-PSK doesn't connect
-/// in Network.framework, hence the plain framing.)
+/// in Network.framework, hence the plain framing. TLS 1.3 with an external
+/// PSK doesn't handshake there either, so forward secrecy comes from
+/// `ECDHE_PSK` when both sides offer it and from `meta/kex` above TLS.)
 public enum LinkTransport {
     /// Bonjour type the Mac advertises. The service name is the Mac's link
     /// id (`LinkPairingCode.macID`), so the phone connects by name without
@@ -28,8 +31,12 @@ public enum LinkTransport {
             sec_protocol_options_add_pre_shared_key(sec, dispatchData(LinkSecret.psk(from: key.secret)),
                                                     dispatchData(Data(key.identity.utf8)))
         }
-        if let suite = tls_ciphersuite_t(rawValue: UInt16(TLS_PSK_WITH_AES_128_GCM_SHA256)) {
-            sec_protocol_options_append_tls_ciphersuite(sec, suite)
+        // ECDHE_PSK first (ephemeral X25519 mixed with the PSK), plain PSK
+        // for a peer from before it: either order of updating still connects.
+        for raw in [UInt16(TLS_ECDHE_PSK_WITH_CHACHA20_POLY1305_SHA256), UInt16(TLS_PSK_WITH_AES_128_GCM_SHA256)] {
+            if let suite = tls_ciphersuite_t(rawValue: raw) {
+                sec_protocol_options_append_tls_ciphersuite(sec, suite)
+            }
         }
         let tcp = NWProtocolTCP.Options()
         tcp.enableKeepalive = true
@@ -115,7 +122,11 @@ public struct LinkPairingCode: Codable, Equatable, Sendable {
 /// Length-prefixed framing over the TLS byte stream.
 public enum LinkFrame {
     public static func encode(_ envelope: LinkEnvelope) throws -> Data {
-        let body = try JSONEncoder().encode(envelope)
+        frame(try JSONEncoder().encode(envelope))
+    }
+
+    /// Length prefix + `body` (a JSON envelope, or one sealed by `LinkFrameCipher`).
+    public static func frame(_ body: Data) -> Data {
         var length = UInt32(body.count).bigEndian
         var frame = Data(bytes: &length, count: 4)
         frame.append(body)
@@ -134,7 +145,7 @@ public enum LinkFrame {
             var out: [Data] = []
             while buffer.count >= 4 {
                 let length = buffer.prefix(4).reduce(0) { ($0 << 8) | Int($1) }
-                guard length <= LinkTransport.maxFrameBytes else { throw ReadError.frameTooLarge(length) }
+                guard length <= LinkTransport.maxFrameBytes + LinkFrameCipher.overhead else { throw ReadError.frameTooLarge(length) }
                 guard buffer.count >= 4 + length else { break }
                 out.append(Data(buffer.dropFirst(4).prefix(length)))
                 buffer = Data(buffer.dropFirst(4 + length))

@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import WebKit
 import OrchestratorCore
+import OrchestratorProjectDocs
 import OrchestratorSyntax
 import OrchestratorUI
 
@@ -55,8 +56,8 @@ struct MarkdownPreview: NSViewRepresentable {
         view.navigationDelegate = context.coordinator
         context.coordinator.webView = view
         context.coordinator.finder.webView = view
-        view.loadHTMLString(MarkdownRenderer.page(body: "<div id=\"c\"></div>", script: Self.script + MarkdownPageFinder.script,
-                                                   style: Self.figureStyle + pageStyle), baseURL: nil)
+        view.loadHTMLString(MarkdownRenderer.page(body: "<div id=\"c\"></div>", script: Self.script + MarkdownPageFinder.script + DocsMermaid.renderScript,
+                                                   style: Self.figureStyle + DocsMermaid.style + pageStyle), baseURL: nil)
         context.coordinator.filePath = filePath
         context.coordinator.openFile = openFile
         context.coordinator.update(markdown, sync: sync, options: options)
@@ -107,6 +108,8 @@ struct MarkdownPreview: NSViewRepresentable {
         private var markdown: String?
         private var pendingBody: String?
         private var renderTask: Task<Void, Never>?
+        /// Mermaid's library has been evaluated in this page (only once a body has a diagram).
+        private var mermaidLoaded = false
         private weak var sync: PreviewScrollSync?
 
         func update(_ markdown: String, sync: PreviewScrollSync?, options: Options = Options()) {
@@ -143,6 +146,11 @@ struct MarkdownPreview: NSViewRepresentable {
                 return
             }
             guard let data = try? JSONEncoder().encode(body), let literal = String(data: data, encoding: .utf8) else { return }
+            // Scripts run in the order given, so the library is there before `__set` draws.
+            if !mermaidLoaded, DocsMermaid.hasDiagram(body), let library = DocsMermaid.librarySource {
+                mermaidLoaded = true
+                webView.evaluateJavaScript(library + "\n;0")
+            }
             webView.evaluateJavaScript("window.__set(\(literal))")
             if let anchor = pendingAnchor {
                 pendingAnchor = nil
@@ -345,6 +353,10 @@ struct MarkdownPreview: NSViewRepresentable {
           });
           if (window.__last !== null) window.__line(window.__last);
           if (window.__opts.follow) window.__end();
+          if (window.__orcMermaid) window.__orcMermaid().then(function () {
+            if (window.__last !== null) window.__line(window.__last);
+            if (window.__opts.follow) window.__end();
+          });
         };
         window.__anchor = function (name) {
           var el = document.getElementById(name) || document.getElementById(window.__slug(name)) || document.getElementsByName(name)[0];

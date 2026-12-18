@@ -121,6 +121,28 @@ public enum YouTubeDownload {
         let stdout = (work as NSString).appendingPathComponent("\(name).out")
         try FileManager.default.createDirectory(atPath: work, withIntermediateDirectories: true)
 
+        var outcome = try await run(tools, url: url, format: format, folder: folder, stdout: stdout, log: log, report: report)
+        // YouTube breaks older yt-dlp releases: a failure gets one retry
+        // when a newer one could be installed.
+        if outcome.result.status != 0, !outcome.result.timedOut, await runtime.updateYtDlp() {
+            outcome = try await run(tools, url: url, format: format, folder: folder, stdout: stdout, log: log, report: report)
+        }
+        let output = outcome.output
+
+        if outcome.result.status == 0, !outcome.result.timedOut, let file = finishedFile(in: output) {
+            try? FileManager.default.removeItem(atPath: log)
+            return file
+        }
+        if outcome.result.timedOut { throw Failure(description: "The download took over 30 minutes and was stopped. Log: \(log)") }
+        let why = reason(inLog: outcome.result.logTail) ?? "yt-dlp exited with \(outcome.result.status)"
+        throw Failure(description: "\(why) (log: \(log))")
+    }
+
+    /// One yt-dlp run, its progress lines reported as they come.
+    private static func run(_ tools: VideoWatchRuntime.Resolved, url: URL, format: Format, folder: String,
+                            stdout: String, log: String,
+                            report: @escaping @Sendable (Event) -> Void) async throws -> (result: LoggedProcess.Outcome, output: String) {
+        try? FileManager.default.removeItem(atPath: stdout)
         let watcher = Task.detached(priority: .utility) {
             var seen = 0
             while !Task.isCancelled {
@@ -145,13 +167,6 @@ public enum YouTubeDownload {
         watcher.cancel()
         let output = (try? String(contentsOfFile: stdout, encoding: .utf8)) ?? ""
         try? FileManager.default.removeItem(atPath: stdout)
-
-        if outcome.status == 0, !outcome.timedOut, let file = finishedFile(in: output) {
-            try? FileManager.default.removeItem(atPath: log)
-            return file
-        }
-        if outcome.timedOut { throw Failure(description: "The download took over 30 minutes and was stopped. Log: \(log)") }
-        let why = reason(inLog: outcome.logTail) ?? "yt-dlp exited with \(outcome.status)"
-        throw Failure(description: "\(why) (log: \(log))")
+        return (outcome, output)
     }
 }

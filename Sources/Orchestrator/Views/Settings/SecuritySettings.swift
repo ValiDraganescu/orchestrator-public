@@ -127,7 +127,7 @@ private struct SecuritySettingsForm: View {
             Picker(selection: s.badgeMinimum) {
                 ForEach([Severity.low, .medium, .high, .critical], id: \.self) { Text("\($0.label) or worse").tag($0) }
             } label: {
-                labelled("Badges", "Library row, starred chip, tab strip")
+                labelled("Badges", "Ribbon icon, starred chip, tab strip")
             }
             Picker(selection: s.releaseAlerts) {
                 ForEach(ReleaseAlertLevel.allCases, id: \.self) { Text($0.label).tag($0) }

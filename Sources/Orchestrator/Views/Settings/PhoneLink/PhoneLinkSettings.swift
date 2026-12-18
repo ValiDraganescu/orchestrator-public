@@ -5,9 +5,10 @@ import OrchestratorUI
 
 /// Settings → iPhone: the phone link (`PhoneLinkHub`). Shows whether the Mac
 /// is listening, the paired devices (connected now / last synced, Forget),
-/// and Pair iPhone… (the QR sheet). There is no server: the phone syncs its
-/// vault and reminder alarms with this Mac whenever both are on the same
-/// Wi-Fi.
+/// Pair iPhone… (the QR sheet) and Away from home (`PhoneLinkRemoteSection`:
+/// the embedded Tailscale node). There is no server of ours: the phone syncs
+/// its vault and reminder alarms with this Mac on the same Wi-Fi, or over the
+/// user's tailnet when Away from home is on.
 struct PhoneLinkSettings: View {
     @ObservedObject private var hub = PhoneLinkHub.shared
     @State private var showPairing = false
@@ -20,7 +21,7 @@ struct PhoneLinkSettings: View {
             VStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("iPhone").scaledFont(.title3.weight(.semibold))
-                    Text("Your iPhone syncs the password vault and reminder alarms straight with this Mac whenever both are on the same Wi-Fi. Nothing goes through a server; the link is encrypted with a key from the pairing QR.")
+                    Text("Your iPhone syncs the password vault and reminder alarms straight with this Mac whenever both are on the same Wi-Fi, or from anywhere with Away from home below. No server of ours sits in between; the link is encrypted with a key from the pairing QR.")
                         .scaledFont(.callout)
                         .foregroundStyle(AppShellTokens.secondaryInk)
                         .fixedSize(horizontal: false, vertical: true)
@@ -30,6 +31,8 @@ struct PhoneLinkSettings: View {
                 Button("Pair iPhone…") { showPairing = true }
                     .buttonStyle(.borderedProminent)
                     .disabled(AppFlavor.isLab)
+                Divider()
+                PhoneLinkRemoteSection()
             }
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -81,7 +84,8 @@ struct PhoneLinkSettings: View {
                     .foregroundStyle(AppShellTokens.secondaryInk)
             } else {
                 ForEach(paired) { device in
-                    PhoneLinkDeviceRow(device: device, connected: hub.connectedDeviceIDs.contains(device.id)) {
+                    PhoneLinkDeviceRow(device: device, connected: hub.connectedDeviceIDs.contains(device.id),
+                                       security: hub.connectionSecurity[device.id]) {
                         pendingForget = device
                     }
                 }
@@ -93,6 +97,7 @@ struct PhoneLinkSettings: View {
 private struct PhoneLinkDeviceRow: View {
     let device: PairedDevice
     let connected: Bool
+    let security: LinkSecurity?
     let onForget: () -> Void
 
     var body: some View {
@@ -110,7 +115,11 @@ private struct PhoneLinkDeviceRow: View {
     }
 
     private var detail: String {
-        if connected { return "Connected now" }
+        if connected {
+            return security == .legacy
+                ? "Connected now · without forward secrecy (update Orchestrator on the iPhone)"
+                : "Connected now"
+        }
         guard let seen = device.lastSeenAt else { return "Paired, never synced" }
         return "Last synced \(seen.formatted(.relative(presentation: .named)))"
     }

@@ -3,8 +3,9 @@ import OrchestratorUI
 import OrchestratorCore
 
 /// The Projects tab's detail column: whatever the project's selection
-/// routes to (terminal, run config, library item, treemap), with the
-/// picked checkout's open file beside it (`FilesTerminalSplit`). Selection is read from
+/// routes to (terminal, run config), with the ribbon and its tool window (`ToolWindows/`) and the
+/// picked checkout's open file left of the selection, inside its place
+/// (`OpenFileSplit`). Selection is read from
 /// `AppState`'s per-project navigation, so returning to a project shows
 /// exactly what it showed when you left. The Channel / Run Sessions pane
 /// below a drag handle is a debugging surface: View → Debug Mode.
@@ -90,12 +91,13 @@ struct ProjectContentPane: View {
         return .none
     }
 
-    /// The picked checkout's open file splits the pane with the selection,
-    /// in Workspace and Files mode alike; with no file open the selection
-    /// fills it.
-    private var content: some View {
-        let tree = workspace.fileTree(for: WorktreeChoices.filesRoot(for: root, scope: state.worktreeScope))
-        return OpenFileContent(tree: tree, root: root, docsPage: state.docsPageItem) { selectionColumn }
+    private var content: some View { selectionColumn }
+
+    /// The picked checkout's file tree: its open file splits the selection
+    /// (`OpenFileSplit`), under the tab bar and left of the ribbon, so
+    /// opening a file never moves either.
+    private var openFiles: FileTreeModel {
+        workspace.fileTree(for: WorktreeChoices.filesRoot(for: root, scope: state.worktreeScope))
     }
 
     /// The project's agents, terminals and runs as tabs floating over the
@@ -107,25 +109,37 @@ struct ProjectContentPane: View {
             .safeAreaBar(edge: .top) { SessionTabsBar(root: root) }
     }
 
+    /// Every selection has the tool window ribbon at its right, and the open
+    /// tool window (Issues, a project page, the treemap) between them
+    /// (`ToolWindows/CLAUDE.md`): a terminal on its own sheet
+    /// (`TerminalDetail` → `ToolWindowArea`), everything else here.
     @ViewBuilder
     private var selectionContent: some View {
-        if let libraryItem = state.selectedLibraryItem {
-            LibraryDetailRouter(selection: libraryItem, root: root)
-        } else if state.treemapVisible {
-            // The treemap replaces live content but not a library item —
-            // picking a library item turns it off (`selectLibraryItem`).
-            ProjectTreemapPane(root: root)
-        } else if let name = state.selectedRunConfigName {
-            RunDetailView(projectPath: root.cwd, checkout: state.runCheckout, configName: name)
+        if let name = state.selectedRunConfigName {
+            withRibbon { RunDetailView(projectPath: root.cwd, checkout: state.runCheckout, configName: name) }
         } else if let id = state.selectedSessionID, let session = findSession(id, in: root.children),
                   !session.isLibraryAgent, !isAgentOfAnotherCheckout(session) {
-            TerminalDetail(session: session)
+            if session.isExternal {
+                withRibbon { TerminalDetail(session: session) }
+            } else {
+                TerminalDetail(session: session, openFiles: openFiles)
+            }
         } else {
             // Nothing selected, a selected session that has since gone away
             // (closed, cleaned up), or another checkout's agent. The stale id
             // stays in the record until the next selection — reads never
             // mutate (body-safe).
-            CheckoutEmptyView(root: root, workspace: workspace)
+            withRibbon { CheckoutEmptyView(root: root, workspace: workspace) }
+        }
+    }
+
+    /// `content` with the ribbon and the open tool window at its right,
+    /// below the session tab bar; the panel on a sheet of its own. The open
+    /// file, if any, splits `content`.
+    private func withRibbon<Content: View>(@ViewBuilder _ content: @escaping () -> Content) -> some View {
+        let files = openFiles
+        return ToolWindowArea(agent: nil, onSheet: false) {
+            OpenFileSplit(tree: files, selection: content)
         }
     }
 
@@ -152,50 +166,6 @@ struct ProjectContentPane: View {
         return nil
     }
 
-}
-
-/// The docs page or the tree's open file split with `fallback` (the
-/// selection), else `fallback` alone. A docs page shows over the open file;
-/// opening a file closes it. Observes the tree so opening / closing a file
-/// re-renders.
-private struct OpenFileContent<Fallback: View>: View {
-    @ObservedObject var tree: FileTreeModel
-    let root: RootProject
-    let docsPage: LibrarySelection?
-    @ViewBuilder let fallback: () -> Fallback
-    @EnvironmentObject private var state: AppState
-
-    var body: some View {
-        Group {
-            if let docsPage {
-                FilesTerminalSplit(leftName: DocsSidePage.name(docsPage), left: { _ in
-                    DocsSidePage(item: docsPage, root: root, onClose: { state.closeDocsPage() })
-                }, selection: fallback)
-            } else if let path = tree.selectedPath, Self.isFile(path) {
-                FilesTerminalSplit(leftName: (path as NSString).lastPathComponent, left: { closesOnEscape in
-                    FileViewer(path: path, closesOnEscape: closesOnEscape, jump: tree.editorJump,
-                               showsChanges: Binding(get: { tree.diffPath == path }, set: { tree.diffPath = $0 ? path : nil }),
-                               navigation: tree.codeNavigation, intelligence: tree.codeIntelligence,
-                               onDismiss: { tree.selectedPath = nil })
-                }, selection: fallback)
-                .environment(\.followAudioTrack) { from, to in
-                    if tree.selectedPath == from { tree.selectedPath = to }
-                }
-            } else {
-                fallback()
-            }
-        }
-        .onChange(of: tree.selectedPath) { _, path in
-            if let path, Self.isFile(path) { state.closeDocsPage() }
-        }
-    }
-
-    /// Only files open in the viewer; a folder selection just highlights
-    /// the row.
-    private static func isFile(_ path: String) -> Bool {
-        var isDir: ObjCBool = false
-        return FileManager.default.fileExists(atPath: path, isDirectory: &isDir) && !isDir.boolValue
-    }
 }
 
 private struct DetailPaneHeightKey: PreferenceKey {

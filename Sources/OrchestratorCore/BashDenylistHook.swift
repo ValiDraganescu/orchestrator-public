@@ -19,7 +19,9 @@ import OrchestratorShared
 ///   next command (the script re-reads the file every invocation).
 ///
 /// The checker fails open by design: missing denylist, unreadable
-/// file, jq absent, or empty command → allow silently. String
+/// file, or empty command → allow silently. It needs nothing outside
+/// macOS (`plutil` reads the JSON, bash escapes the reply): it used jq
+/// until 2026-12-18, and on a Mac without jq it let everything through. String
 /// matching runs over the whole command, so a harmless command that
 /// *contains* a dangerous phrase (`echo "DROP TABLE"`) is denied too
 /// — the safe failure direction.
@@ -104,13 +106,17 @@ public enum BashDenylistHook {
     /// case-insensitively against the full command string; `#` comments
     /// and blank lines are skipped; the last comment above the matched
     /// pattern is added to the reason, so a line can say what to do
-    /// instead. Depends on `jq` and `grep -E` only.
+    /// instead. Depends on macOS's `plutil` and `grep -E` only.
     static func scriptContent(denylistPath: String) -> String {
         """
         #!/bin/bash
         input=$(cat)
-        cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null)
+        cmd=$(printf '%s' "$input" | /usr/bin/plutil -extract tool_input.command raw -o - - 2>/dev/null)
         [ -z "$cmd" ] && exit 0
+
+        # A JSON string's inside: backslashes, quotes and tabs escaped (a
+        # pattern or a note is one line).
+        json() { local s=${1//\\\\/\\\\\\\\}; s=${s//\\"/\\\\\\"}; s=${s//$'\\t'/\\\\t}; printf '%s' "$s"; }
 
         denylist="\(denylistPath)"
         [ -r "$denylist" ] || exit 0
@@ -121,7 +127,9 @@ public enum BashDenylistHook {
             \\#*) note="${pattern#\\#}"; note="${note# }"; continue ;;
           esac
           if printf '%s' "$cmd" | grep -qiE -- "$pattern"; then
-            jq -cn --arg p "$pattern" --arg n "$note" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:("Blocked by bash-denylist pattern: " + $p + (if $n == "" then "" else " (" + $n + ")" end))}}'
+            reason="Blocked by bash-denylist pattern: $pattern"
+            [ -n "$note" ] && reason="$reason ($note)"
+            printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\\n' "$(json "$reason")"
             exit 0
           fi
         done < "$denylist"

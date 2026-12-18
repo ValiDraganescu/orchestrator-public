@@ -1,7 +1,7 @@
 import Foundation
 
 /// The Project tree of every open project: whether its profile names a `tree` module (what
-/// decides if the Library lists the page) and the last tree read. One per app, an
+/// decides if the ribbon shows the Project tree) and the last tree read. One per app, an
 /// `@EnvironmentObject` beside `ProjectDocsStore`.
 ///
 /// Nothing here reads a file or starts a process on the main actor: `noteProfile` and `load`

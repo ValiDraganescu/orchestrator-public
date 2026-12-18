@@ -7,7 +7,7 @@ import WebKit
 /// Takes a picture of a docs page for an agent (`docs_page_shot`): the page is loaded through
 /// `DocsPageScheme` in a `WKWebView` that is in no window, so nothing appears on screen and no
 /// window of the operator's is touched. A Markdown file is rendered by `DocsMarkdownPage`, as
-/// the Library shows it.
+/// the docs tool windows show it.
 ///
 /// WebKit runs on the main actor; every wait is a callback or a timer, never a block.
 /// One render at a time per project: a second call waits for the first.
@@ -54,6 +54,7 @@ public final class DocsPageShooter {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         configuration.setURLSchemeHandler(DocsPageScheme(roots: roots), forURLScheme: DocsPageURL.scheme)
+        if ArtifactURL.parse(plan.url) != nil { ArtifactBridge.install(on: configuration, roots: roots) }
         configuration.userContentController.addUserScript(
             WKUserScript(source: Self.themeScript(plan.theme), injectionTime: .atDocumentStart, forMainFrameOnly: false))
         let webView = WKWebView(frame: NSRect(x: 0, y: 0, width: plan.width, height: plan.viewportHeight), configuration: configuration)
@@ -64,6 +65,7 @@ public final class DocsPageShooter {
         defer {
             webView.stopLoading()
             webView.navigationDelegate = nil
+            ArtifactBridge.uninstall(from: configuration)
         }
 
         try await Self.within(deadline, "loading") { done in
@@ -122,6 +124,8 @@ public final class DocsPageShooter {
         const limit = new Promise(function (r) { setTimeout(function () { r(false); }, ms); });
         const ready = (async function () {
           if (document.fonts && document.fonts.ready) { await document.fonts.ready; }
+          // An artifact's page: its first queries are answered and drawn.
+          if (window.orc && window.orc._settled) { await window.orc._settled(); }
           const waiting = Array.from(document.images).filter(function (i) { return !i.complete; });
           await Promise.all(waiting.map(function (i) {
             return new Promise(function (r) {
@@ -228,10 +232,11 @@ public final class DocsPageShooter {
             guard let url = navigationAction.request.url else { return decisionHandler(.cancel) }
             let scheme = url.scheme?.lowercased() ?? ""
             if let frame = navigationAction.targetFrame, !frame.isMainFrame {
-                return decisionHandler(scheme == DocsPageURL.scheme || scheme == "about" ? .allow : .cancel)
+                return decisionHandler(scheme == DocsPageURL.scheme || scheme == ArtifactURL.scheme || scheme == "about" ? .allow : .cancel)
             }
             // Only the page itself: a script can't send the picture somewhere else.
-            decisionHandler(scheme == "about" || DocsPageURL.sameDocument(page, url) ? .allow : .cancel)
+            let samePage = DocsPageURL.sameDocument(page, url) || (ArtifactURL.sameArtifact(page, url) && page.path == url.path)
+            decisionHandler(scheme == "about" || samePage ? .allow : .cancel)
         }
     }
 }

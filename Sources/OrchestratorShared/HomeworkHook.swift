@@ -10,7 +10,7 @@ public enum HomeworkHook {
     /// The hook entry's `timeout` (seconds), a little above `wait`: the engine kills a hook past it.
     public static let hookTimeout = 5
     /// A pushed channel message's prompt (spike Q4): agents' messages are not checked, and a
-    /// Library comment arrives this way with the app's note already in it (D11).
+    /// comment from the Features tool window arrives this way with the app's note already in it (D11).
     public static let channelPrefix = "<channel source=\"orchestrator\""
     /// Grok's `lastAssistantMessage` is at most 32,768 characters; Claude's arrives whole, but
     /// its turn is read from the transcript. What crosses the socket is capped.

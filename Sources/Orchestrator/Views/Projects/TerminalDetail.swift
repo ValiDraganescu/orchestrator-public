@@ -20,6 +20,9 @@ import SwiftUI
 ///   sees the populated view, reparenting it into `HostingView`.
 struct TerminalDetail: View {
     @ObservedObject var session: TerminalSession
+    /// The picked checkout's file tree: its open file opens on this
+    /// terminal's sheet, left of the terminal (`OpenFileSplit`).
+    var openFiles: FileTreeModel? = nil
     @EnvironmentObject private var store: TerminalStore
     @EnvironmentObject private var state: AppState
 
@@ -53,13 +56,22 @@ struct TerminalDetail: View {
                     // the terminal keeps its place and size.
                     let clearing = EdgeInsets(top: max(0, bars.top - inset), leading: bars.leading,
                                               bottom: bars.bottom, trailing: bars.trailing)
-                    VStack(spacing: AppShellTokens.paddingM) {
+                    let terminal = VStack(spacing: AppShellTokens.paddingM) {
                         TerminalContainer(session: session, isVisible: state.currentTab == .projects)
                         if session.isClaudeTerminal {
                             PromptQueuePanel(session: session)
                         }
                     }
-                    .terminalSheet(clearing: clearing)
+                    .terminalSheetInsets(clearing: clearing)
+                    // The ribbon (and an agent's tool windows) at its right,
+                    // on the same sheet and under the one session tab bar
+                    // (`ToolWindows/CLAUDE.md`).
+                    // The open file opens on the same sheet, left of the
+                    // terminal, so the sheet and the bars never move.
+                    ToolWindowArea(agent: session.isClaudeTerminal ? session : nil, clearing: clearing) {
+                        OpenFileSplit(tree: openFiles, clearing: clearing, onSheet: true) { terminal }
+                    }
+                    .terminalSheetGround()
                     .padding(inset)
                 }
             }
@@ -91,17 +103,28 @@ extension View {
     /// `clearing` adds the floating bars' insets inside the sheet, so the
     /// sheet runs under them while the terminal stays clear.
     func terminalSheet(clearing bars: EdgeInsets = EdgeInsets()) -> some View {
+        terminalSheetInsets(clearing: bars).terminalSheetGround()
+    }
+
+    /// The terminal's insets inside its sheet (from the rounded corners and
+    /// the floating bars), without the sheet: for a sheet that holds more
+    /// than the terminal (an agent's tool windows).
+    func terminalSheetInsets(clearing bars: EdgeInsets = EdgeInsets()) -> some View {
         padding(.vertical, 10)
             .padding(.horizontal, AppShellTokens.sheetContentInset)
             .padding(bars)
-            .background(
-                Color(nsColor: TerminalPalette.background),
-                in: RoundedRectangle(cornerRadius: AppShellTokens.radiusSheet, style: .continuous)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: AppShellTokens.radiusSheet, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
-            )
+    }
+
+    /// The terminal's rounded sheet alone.
+    func terminalSheetGround() -> some View {
+        background(
+            Color(nsColor: TerminalPalette.background),
+            in: RoundedRectangle(cornerRadius: AppShellTokens.radiusSheet, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: AppShellTokens.radiusSheet, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+        )
     }
 }
 
@@ -128,14 +151,14 @@ struct TerminalContainer: NSViewRepresentable {
 
     func makeNSView(context: Context) -> HostingView {
         let host = HostingView(frame: NSRect(x: 0, y: 0, width: 800, height: 500))
-        host.setSession(session)
+        host.setSession(session, visible: isVisible)
         host.setVisible(isVisible)
         session?.view?.acceptsDrops = isVisible
         return host
     }
 
     func updateNSView(_ nsView: HostingView, context: Context) {
-        nsView.setSession(session)
+        nsView.setSession(session, visible: isVisible)
         nsView.setVisible(isVisible)
         session?.view?.acceptsDrops = isVisible
     }
@@ -166,9 +189,21 @@ final class HostingView: NSView {
         clipsToBounds = true
     }
 
-    func setSession(_ session: TerminalSession?) {
+    /// One terminal can have two containers: an agent shown in its own tab
+    /// (a video's, a PR reviewer) and as a tab of its project. The one that
+    /// shows takes it; a hidden one never takes it from another, and takes
+    /// it back when it shows again (it was left blank after a trip to
+    /// Projects).
+    func setSession(_ session: TerminalSession?, visible: Bool) {
         let desired = session?.view
-        if session?.id == currentSession?.id && desired === installedTerminal { return }
+        let elsewhere = desired.map { $0.superview != nil && $0.superview !== self } ?? false
+        if session?.id == currentSession?.id && desired === installedTerminal && (!elsewhere || !visible) { return }
+        if elsewhere && !visible {
+            for sub in subviews where sub !== desired { sub.removeFromSuperview() }
+            currentSession = session
+            installedTerminal = desired
+            return
+        }
         for sub in subviews { sub.removeFromSuperview() }
         currentSession = session
         installedTerminal = desired
@@ -185,7 +220,8 @@ final class HostingView: NSView {
         addSubview(terminal)
         needsLayout = true
         DispatchQueue.main.async { [weak self] in
-            guard let self, !self.isHidden else { return }
+            // `wantsVisible`: a hide may still be on its way (`setVisible`).
+            guard let self, self.wantsVisible, !self.isHidden else { return }
             self.window?.makeFirstResponder(terminal)
         }
     }
@@ -198,6 +234,7 @@ final class HostingView: NSView {
     /// tab stops costing main-thread draws. Hiding a first responder also
     /// hands focus away, so keystrokes can't land in an invisible terminal.
     func setVisible(_ visible: Bool) {
+        wantsVisible = visible
         guard isHidden == visible else { return }
         if visible {
             isHidden = false
@@ -211,10 +248,23 @@ final class HostingView: NSView {
                 }
             }
         } else {
-            refocusOnShow = installedTerminal.map { window?.firstResponder === $0 } ?? false
-            isHidden = true
+            // Hiding the first responder makes AppKit walk the key-view
+            // loop, which asks SwiftUI for its focusable views. Done inside
+            // SwiftUI's update (this runs from `updateNSView`) that query
+            // re-entered the graph: AttributeGraph reported a cycle without
+            // end and the Lab hung at 100% CPU (2026-12-18, Video's "Show
+            // the Agent in Projects"). So the hide waits for the update to end.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, !self.wantsVisible, !self.isHidden else { return }
+                self.refocusOnShow = self.installedTerminal.map { self.window?.firstResponder === $0 } ?? false
+                self.isHidden = true
+            }
         }
     }
+
+    /// The last `setVisible`: a hide waits a turn of the run loop, and is
+    /// dropped when the container was shown again meanwhile.
+    private var wantsVisible = true
 
     override func layout() {
         super.layout()

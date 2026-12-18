@@ -122,7 +122,7 @@ final class AppState: ObservableObject {
         selectedRootID = (restored ?? store.orderedRoots.first)?.id
     }
 
-    private var currentRoot: RootProject? {
+    var currentRoot: RootProject? {
         guard let id = selectedRootID else { return nil }
         return store?.findRoot(id)
     }
@@ -147,36 +147,6 @@ final class AppState: ObservableObject {
     var selectedSessionID: TerminalSession.ID? {
         get { navigation.sessionID }
         set { selectTerminalSession(newValue) }
-    }
-
-    /// Library zone selection of the current project.
-    var selectedLibraryItem: LibrarySelection? {
-        guard let root = currentRoot else { return nil }
-        switch root.navigation.selection {
-        case .systemPrompt: return .systemPrompt(projectPath: root.cwd)
-        case .security: return .security(projectPath: root.cwd)
-        case .databases: return .databases(projectPath: root.cwd)
-        default: return nil
-        }
-    }
-
-    /// The docs page open on the left of the current project's content pane, beside the
-    /// selection (`ProjectNavigation.docsPage`).
-    var docsPageItem: LibrarySelection? {
-        guard let root = currentRoot else { return nil }
-        switch root.navigation.docsPage {
-        case .features: return .features(projectPath: root.cwd)
-        case .knowledge: return .knowledge(projectPath: root.cwd)
-        case .issues: return .issues(projectPath: root.cwd)
-        case .projectTree: return .projectTree(projectPath: root.cwd)
-        case nil: return nil
-        }
-    }
-
-    /// Closes the docs page on the left; the open file, if any, shows again.
-    func closeDocsPage() {
-        guard currentRoot?.navigation.docsPage != nil else { return }
-        updateNavigation { $0.docsPage = nil }
     }
 
     /// Selected run config (by name) of the current project.
@@ -333,16 +303,6 @@ final class AppState: ObservableObject {
     /// `OrchestratorCore.WorktreeCleanupTarget`.
     @Published var worktreeCleanupTarget: WorktreeCleanupTarget? = nil
 
-    /// True while the Projects content pane shows the treemap instead of
-    /// the live content (terminal / runs). App-wide, deliberately NOT
-    /// persisted — the treemap is a look, not a mode you come back to.
-    ///
-    /// Only ever written from user-action paths: the `TerminalDetail`
-    /// toolbar button, the pane's own header button (both carry ⌥⌘T),
-    /// the empty-project view's Treemap tile, and `selectLibraryItem(_:)`
-    /// below. Never from a view body — CLAUDE.md "Render-cycle safety".
-    @Published var treemapVisible: Bool = false
-
     /// Per-project treemap models (tree, zoom root, scanner cache), kept
     /// for the life of the app so switching project or toggling the pane
     /// never loses a scan. Plain `let` — `TreemapStore` publishes nothing,
@@ -402,7 +362,7 @@ final class AppState: ObservableObject {
     func selectTerminalSession(_ id: TerminalSession.ID?) {
         let root = currentRoot
         let session = id.flatMap { store?.findSession($0) }
-        // A Library agent never takes the content pane: reveal it where it
+        // A tool window's own agent (the DB agent) never takes the content pane: reveal it where it
         // lives (the DB agent: Databases with its panel open).
         if let root, let session, session.isLibraryAgent {
             selectLibraryItem(.databases(projectPath: root.cwd))
@@ -424,6 +384,9 @@ final class AppState: ObservableObject {
                 }
                 nav.lastAgents[nav.worktreeScope] = id
                 nav.lastAgents[own] = id
+            } else if let session, !session.isClaudeTerminal {
+                // A plain terminal becomes the Terminals dropdown's default.
+                nav.lastTerminal = id
             }
         }
     }
@@ -457,45 +420,29 @@ final class AppState: ObservableObject {
         }
     }
 
-    /// Switch to a library item (system prompt, security, databases). Replaces
-    /// the project's selection and turns the treemap off: the library
-    /// detail replaces the content pane, so the treemap would otherwise
-    /// still be on when the user comes back to a terminal.
-    ///
-    /// A docs page (Features, Knowledge, Issues, Project tree) is not a selection: it opens on
-    /// the left, where an open file goes, and the selected terminal stays on the right.
-    func selectLibraryItem(_ item: LibrarySelection?) {
-        if let page = item.flatMap(Self.docsPage) {
-            updateNavigation { nav in
-                nav.docsPage = page
-                if nav.collapsedPane == .files { nav.collapsedPane = nil }
-            }
-            return
-        }
-        if item != nil, treemapVisible { treemapVisible = false }
-        updateNavigation { nav in
-            switch item {
-            case .systemPrompt: nav.selection = .systemPrompt
-            case .security: nav.selection = .security
-            case .databases: nav.selection = .databases
-            case .features, .knowledge, .issues, .projectTree: break
-            case nil:
-                switch nav.selection {
-                case .systemPrompt, .security, .databases: nav.selection = nil
-                case .session, .runConfig, nil: break
-                }
-            }
-        }
+    /// Opens a project page (a tool window) in the ribbon's panel at the right of the content pane, beside
+    /// the selection, which stays as it is (`ToolWindows/CLAUDE.md`).
+    func selectLibraryItem(_ item: LibrarySelection) {
+        openToolWindow = ToolWindow(item)
     }
 
-    private static func docsPage(_ item: LibrarySelection) -> DocsPage? {
-        switch item {
-        case .features: return .features
-        case .knowledge: return .knowledge
-        case .issues: return .issues
-        case .projectTree: return .projectTree
-        case .systemPrompt, .security, .databases: return nil
-        }
+    /// The Treemap toggle (View ▸ Treemap, the empty checkout's tile): the treemap in the
+    /// ribbon's panel.
+    func toggleTreemap() {
+        toggleToolWindow(.treemap)
+    }
+
+    /// The tool window open beside the current project's selection: each place (a terminal,
+    /// a run, the empty checkout) has its own, so another terminal or another project never
+    /// shows this one's panel (`ProjectNavigation.toolWindows`, persisted).
+    var openToolWindow: ToolWindow? {
+        get { navigation.openToolWindow.flatMap(ToolWindow.init(rawValue:)) }
+        set { updateNavigation { $0.openToolWindow = newValue?.rawValue } }
+    }
+
+    /// Opens `window` beside the selection, or collapses it when it is the open one.
+    func toggleToolWindow(_ window: ToolWindow) {
+        openToolWindow = openToolWindow == window ? nil : window
     }
 
     // Passwords-screen state lives on `PasswordsSelectionState` +
@@ -513,6 +460,9 @@ struct EntryEditTarget: Identifiable {
     let id: String
     let entry: PasswordEntry
     let isNew: Bool
+    /// Set for Duplicate: `entry` is a new, unsaved entry and the sheet
+    /// opens filled with this one's values.
+    var duplicateOf: PasswordEntry? = nil
 }
 
 /// Drives the run-config new/edit sheet via `.sheet(item:)`. `.new`
@@ -540,20 +490,18 @@ enum RunConfigEditTarget: Identifiable, Hashable {
     }
 }
 
-/// What the Library zone of the Projects sidebar can have selected.
-/// Mutually exclusive with terminal selection — see
-/// `AppState.selectLibraryItem(_:)`.
+/// A project page, shown as a tool window in the ribbon's panel (`ToolWindow`,
+/// `LibraryDetailRouter`).
 enum LibrarySelection: Hashable {
     case systemPrompt(projectPath: String)
-    /// Project ▸ Library ▸ Security (CVE Watch).
+    /// The Security tool window (CVE Watch).
     case security(projectPath: String)
-    /// Project ▸ Library ▸ Databases (Postgres explorer, Lab only for now).
+    /// The Databases tool window (Postgres explorer, Lab only for now).
     case databases(projectPath: String)
-    /// Project ▸ Library ▸ Features / Knowledge / Issues (the project docs).
+    /// The Features and Knowledge tool windows (the project docs).
     case features(projectPath: String)
     case knowledge(projectPath: String)
-    case issues(projectPath: String)
-    /// Project ▸ Library ▸ Project tree (the project's pages by entry point).
+    /// The Project tree tool window (the project's pages by entry point).
     case projectTree(projectPath: String)
     // Note: `.subagent`, `.slashCommand`, and `.handoff` cases were
     // removed when their sidebar sections were retired in favour of

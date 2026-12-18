@@ -9,7 +9,7 @@ enum DocsSeed {
     /// The same droppings as pathspecs, for finding ones a commit already tracks.
     static let droppingPathspecs = [":(glob)**/.DS_Store", ":(glob)**/Thumbs.db", ":(glob)**/*.swp"]
 
-    /// `features/`, `knowledge/`, `issues/` (the bundled template) and a
+    /// `features/`, `knowledge/` and a
     /// `.gitignore` with `ignored`.
     /// `profile`, when that file exists and the docs have no `project.md`, becomes it.
     static func seed(_ docs: URL, profile: URL? = nil) throws {
@@ -26,27 +26,10 @@ enum DocsSeed {
                 // git tracks no empty folder.
                 try Data().write(to: folder.appendingPathComponent(".gitkeep"))
             }
-            let issues = docs.appendingPathComponent("issues", isDirectory: true)
-            if !fm.fileExists(atPath: issues.path) {
-                if let template = issuesTemplate() {
-                    try fm.copyItem(at: template, to: issues)
-                } else {
-                    try fm.createDirectory(at: issues, withIntermediateDirectories: true)
-                    try Data().write(to: issues.appendingPathComponent(".gitkeep"))
-                }
-            }
             try ensureIgnores(docs)
         } catch {
             throw DocsCheckoutError.gitFailed(step: "write the first docs files", detail: error.localizedDescription)
         }
-    }
-
-    /// `Resources/template/issues` in the target's bundle.
-    static func issuesTemplate() -> URL? {
-        guard let url = Bundle.docsResources.url(forResource: "Resources", withExtension: nil)?
-            .appendingPathComponent("template/issues", isDirectory: true),
-            FileManager.default.fileExists(atPath: url.path) else { return nil }
-        return url
     }
 
     /// Adds the lines of `ignored` that `<docs>/.gitignore` lacks; the rest of

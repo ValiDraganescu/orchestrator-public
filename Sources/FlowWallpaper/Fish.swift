@@ -15,7 +15,8 @@ import simd
 /// No fish turns like a board. Its head swings to the new heading first; its body behind the shoulders follows a
 /// moment later, the tail last (`bend`: how far the tail's heading is still behind the head's, in radians; the
 /// shader curves the body by it from three tenths of the way back, sbFishVertex). A tetra, kicking, bends into a C
-/// and straightens as it glides; a deep reef fish bends less, and more slowly.
+/// and straightens as it glides; a deep reef fish swings its head round first and its body after, more slowly; the
+/// barracuda lies in an arc, up to a right angle in a hard turn (the shader's sbFishArc).
 /// A neon tetra's rules first.
 /// A tetra does not swim steadily. It kicks: a few beats of its tail, then it glides with its body straight and its
 /// tail still, losing speed, until it kicks again, about twice a second; and it turns as it kicks, not as it glides
@@ -29,6 +30,7 @@ import simd
 /// building up and dying away. So it comes about in an arc, and never jumps sideways.
 /// A shoal idles in one place for a while, the fish hanging in the water, then moves off to another: near the eye
 /// or far, high or low.
+/// One of them hunts the others: a barracuda (Predator.swift).
 /// One shoal for both screens: whichever draws first moves it on.
 final class SeabedShoal {
     static let shared = SeabedShoal()
@@ -50,6 +52,7 @@ final class SeabedShoal {
         /// the bait, 2 nibbling, 3 hooked, 4 out of the water.
         var hook = -1, caught = 0
         var kind = 0                                       // 0 a neon tetra; 1 ... a reef fish (Reef.all[kind - 1])
+        var fear: Float = 0                                // how frightened of the hunter it is just now, 0 ... 1 (Predator.swift)
         var long: Float { SeabedShoal.length * size }
         /// A reef fish is deep and long: it keeps this much farther off everything than a tetra does.
         var room: Float { kind == 0 ? 0 : 0.22 * long }
@@ -62,7 +65,12 @@ final class SeabedShoal {
     static let reef = [Reef(name: "blue tang", long: 0.17, together: 4, groups: 1), Reef(name: "clownfish", long: 0.075, together: 2, groups: 2),
                        Reef(name: "yellow tang", long: 0.14, together: 5, groups: 1), Reef(name: "powder blue tang", long: 0.16, together: 2, groups: 1),
                        Reef(name: "regal angelfish", long: 0.17, together: 2, groups: 1), Reef(name: "bicolor angelfish", long: 0.10, together: 2, groups: 1),
-                       Reef(name: "raccoon butterflyfish", long: 0.13, together: 2, groups: 1)]
+                       Reef(name: "raccoon butterflyfish", long: 0.13, together: 2, groups: 1),
+                       // (the hunter, always the last: one great barracuda, when there is one. Predator.swift)
+                       Reef(name: "barracuda", long: 0.80, together: 1, groups: 1)]
+    var hunt = Hunt()
+    /// The crabs on the floor and the rocks, and the sea horses in the kelp (Others.swift).
+    let crabs = SeabedCrabs(), horses = SeabedHorses()
     /// A fishing line let down from the surface: a bobber, the line under it, a shot, a hook with a worm on it. A reef
     /// fish comes for the worm now and then; it nibbles (the bobber twitches); it leaves, or it is hooked: it fights
     /// for a moment, is hauled up through the surface, and is gone. Then the line is cast again, with a new worm, and
@@ -77,18 +85,36 @@ final class SeabedShoal {
         var bobber = SIMD3<Float>.zero, end = SIMD3<Float>.zero                       // as drawn: the bobber, the hook's eye
         static let hook: Float = 0.045, bobber: Float = 0.060, worm: Float = 0.09     // how long the hook, how wide the bobber, how long the worm (m)
     }
-    private var lines: [Line] = []
-    private var catches = 0, nibbles = 0
+    var lines: [Line] = []
+    /// Bait held out from outside the water (a finger held up in a call: Stream.swift). While there is one, every
+    /// tetra that is free and not frightened rushes to it and mills about it.
+    var lure: SIMD3<Float>?
+    private var lureDeep: Float = 0.7
+    /// Sets the bait where the eye sees the point (u, v) of the picture (0 ... 1, v downwards), in open water under a metre
+    /// off where it can be: as near as that so the fish are large about it. No open water on that line of sight: no change.
+    func bait(u: Float, v: Float, aspect: Float) {
+        lock.lock(); defer { lock.unlock() }
+        guard groundOf != nil else { return }
+        let tanHalf = 0.40 * min(max(1.9 / aspect, 0.6), 1.0), pitch: Float = -0.07          // (sbTan, sbPitch: Seabed.swift)
+        let d = SIMD3((u * 2 - 1) * aspect * tanHalf, (1 - v * 2) * tanHalf, 1), c = cos(pitch), s = sin(pitch)
+        let ray = SIMD3(d.x, d.y * c + d.z * s, d.z * c - d.y * s)
+        for deep in [lureDeep, 0.7, 0.9, 1.1, 1.4, 1.8, 2.4, 3.2] {
+            let q = SIMD3<Float>(0, eye, 0) + ray * (deep / ray.z)
+            if open(q, clear: 0.08) { lure = q; lureDeep = deep; return }
+        }
+    }
+    func noBait() { lock.lock(); lure = nil; lock.unlock() }
+    var catches = 0, nibbles = 0
     /// The models of the tackle, after the fish's (Renderer): bobber, line, hook, worm.
     static let tackle = 4
     /// Which fish are reef fish (they are few: each looks at all the others).
-    private var big: [Int] = []
-    private var asked = -1
+    var big: [Int] = []
+    var asked: [Int] = []
     /// Each run of fish drawn from one model, in the order they are drawn: 0 the tetra, 1 the finer tetra, 2 ... the reef fish.
-    private var runs: [(model: Int, from: Int, count: Int)] = []
+    var runs: [(model: Int, from: Int, count: Int)] = []
 
-    private var fish: [Fish] = []
-    private var schools: [School] = []
+    var fish: [Fish] = []
+    var schools: [School] = []
     /// How high the sand and the plants on it reach, on a grid over the scene.
     private var ground: [Float] = []
     private var kelp: [SIMD3<Float>] = []          // x, z, how far to keep off
@@ -108,23 +134,23 @@ final class SeabedShoal {
         return cx >= 0 && cz >= 0 && cx < squaresX && cz < squaresZ ? cz * squaresX + cx : -1
     }
     /// The fish one and two steps ago: what is drawn is between two steps, wherever the frame's moment falls.
-    private var was: [Fish] = [], was2: [Fish] = []
+    var was: [Fish] = [], was2: [Fish] = []
     private var heading: [SIMD3<Float>] = [], moving: [SIMD3<Float>] = []
-    private var shown: Double?
-    private var surface: Float = 2
-    private var eye: Float = 0.5
+    var shown: Double?
+    var surface: Float = 2
+    var eye: Float = 0.5
     private var groundOf: Int?
     private var state: UInt64 = 1
     /// The fish as the shaders' SbRock, the farthest first; and how many of the last are close to the eye.
-    private var places: [SIMD4<Float>] = []
+    var places: [SIMD4<Float>] = []
     private var between: [Fish] = [], order: [Int] = []
-    private var clock: Double = 0                  // the moment `fish` is at
-    private static let tick = 1.0 / 30
+    var clock: Double = 0                  // the moment `fish` is at
+    static let tick = 1.0 / 30
     private let lock = NSLock()
 
     static let x0: Float = -16, cell: Float = 0.125, nx = 256, nz = 144
 
-    private func rnd() -> Float {
+    func rnd() -> Float {
         state &+= 0x9E3779B97F4A7C15
         var z = state
         z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9
@@ -132,10 +158,10 @@ final class SeabedShoal {
         z ^= z >> 31
         return Float(z >> 40) / Float(1 << 24)
     }
-    private func between(_ a: Float, _ b: Float) -> Float { a + (b - a) * rnd() }
+    func between(_ a: Float, _ b: Float) -> Float { a + (b - a) * rnd() }
 
     /// How high the sand, or the plant on it, reaches under (x, z).
-    private func height(_ x: Float, _ z: Float) -> Float {
+    func height(_ x: Float, _ z: Float) -> Float {
         let fx = min(max((x - SeabedShoal.x0) / SeabedShoal.cell, 0), Float(SeabedShoal.nx) - 1.001)
         let fz = min(max(z / SeabedShoal.cell, 0), Float(SeabedShoal.nz) - 1.001)
         let ix = Int(fx), iz = Int(fz), tx = fx - Float(ix), tz = fz - Float(iz), i = iz * SeabedShoal.nx + ix
@@ -196,6 +222,7 @@ final class SeabedShoal {
         surface = scene.waterDepth
         eye = scene.eyeHeight
         place()
+        surveyOthers(scene)
     }
 
     /// Where the lines hang: in the open water in the top quarter of the widest screen's picture, in its middle half.
@@ -239,7 +266,7 @@ final class SeabedShoal {
     }
 
     /// A place out of the eye's sight, to one side, in open water: where a fish comes back in.
-    private func aside(body: Float, near: SIMD3<Float>) -> SIMD3<Float> {
+    func aside(body: Float, near: SIMD3<Float>) -> SIMD3<Float> {
         for _ in 0..<200 {
             let z = min(max(near.z + between(-1.5, 1.5), 2.2), 8), x = (rnd() < 0.5 ? -1 : 1) * (0.90 * z + 0.30)
             let q = SIMD3(x, height(x, z) + body + between(0.3, 1.0), z)
@@ -262,7 +289,7 @@ final class SeabedShoal {
                 if l.t > l.wait {
                     // the nearest reef fish that is free, and not a clownfish (they do not leave their anemone)
                     var best = -1, least: Float = l.z > 10 ? 11 : 6
-                    for i in big where fish[i].caught == 0 && fish[i].kind != 2 {
+                    for i in big where fish[i].caught == 0 && fish[i].kind != 2 && i != hunt.fish {
                         let far = simd_distance(fish[i].p, bait)
                         if far < least { least = far; best = i }
                     }
@@ -373,7 +400,7 @@ final class SeabedShoal {
     }
 
     /// How far `p` is from the nearest rock or coral (under nought: inside it), and which way leads out of it.
-    private func gap(_ p: SIMD3<Float>) -> (far: Float, out: SIMD3<Float>) {
+    func gap(_ p: SIMD3<Float>) -> (far: Float, out: SIMD3<Float>) {
         var best: Float = 9, way = SIMD3<Float>(0, 1, 0)
         let c = SeabedShoal.square(p.x, p.z)
         guard c >= 0, p.y < roof[c] else { return (best, way) }
@@ -407,7 +434,10 @@ final class SeabedShoal {
     }
     /// How far to its side (in lengths) the part of a fish so far `along` it (0.5 its nose ... -0.5 its tail) swings when
     /// its tail's heading is `bend` behind its head's: as the shader draws it.
-    private static func swing(_ along: Float, _ bend: Float) -> Float { let d = max(0.2 - along, 0); return bend * d * d / 1.4 }
+    static func swing(_ along: Float, _ bend: Float) -> Float {
+        let d = max(0.2 - along, 0)
+        return abs(bend) < 0.002 ? bend * d * d / 1.4 : 0.7 / bend * (1 - cos(bend * d / 0.7))       // (an arc: sbFishArc)
+    }
     /// Whether a reef fish at `p`, heading `yaw` and pitched so, is clear of every rock and coral and of the floor by `spare`.
     private func fits(_ p: SIMD3<Float>, yaw: Float, pitch: Float, long l: Float, spare: Float, bend: Float = 0) -> Bool {
         let a = SIMD3(cos(yaw) * cos(pitch), sin(pitch), sin(yaw) * cos(pitch))
@@ -419,11 +449,11 @@ final class SeabedShoal {
         return true
     }
     /// Whether a fish could be at `p`: in the water, off the floor and the plants, out of every rock and coral.
-    private func open(_ p: SIMD3<Float>, clear: Float = 0.05) -> Bool {
+    func open(_ p: SIMD3<Float>, clear: Float = 0.05) -> Bool {
         p.y > height(p.x, p.z) + clear && p.y < surface - 0.10 && gap(p).far > clear
     }
     /// Whether the eye can see a fish at `q`: nothing stands between.
-    private func seen(_ q: SIMD3<Float>) -> Bool {
+    func seen(_ q: SIMD3<Float>) -> Bool {
         let from = SIMD3<Float>(0, eye, 0)
         for k in 1...24 {
             let r = from + (q - from) * (Float(k) / 25)
@@ -439,19 +469,20 @@ final class SeabedShoal {
     /// can see it.
     /// A reef fish (`body`: half its length) keeps a little off the eye, not too far back, and to the reef: never
     /// high over it in open water.
-    private func somewhere(from now: SIMD3<Float>? = nil, body: Float = 0, kind: Int = 0) -> SIMD3<Float> {
+    func somewhere(from now: SIMD3<Float>? = nil, body: Float = 0, kind: Int = 0) -> SIMD3<Float> {
         let best = now ?? SIMD3<Float>(0, min(eye + 0.1, surface - 0.4), 2.5)
-        let reef = body > 0, nearest: Float = reef ? 1.1 : 0.28, farthest = reef ? min(SeabedShoal.far, 7.5) : SeabedShoal.far
+        let hunter = kind == SeabedShoal.hunter
+        let reef = body > 0, nearest: Float = reef ? (hunter ? 2.3 : 1.1) : 0.28, farthest = reef ? min(SeabedShoal.far, 7.5) : SeabedShoal.far
         for n in 0..<160 {
             let z = nearest + (farthest - nearest) * pow(rnd(), reef ? 1.3 : 1.7), x = between(-1, 1) * (0.80 * z + 0.05)
             var low = max(height(x, z) + 0.06 + body, eye - 0.07 * z - 0.42 * z - 0.03)
             var high = min(surface - 0.16 - body, eye - 0.07 * z + 0.42 * z + 0.03)
-            if kind == 1 { low = max(low, height(x, z) + 0.5); high = min(high, height(x, z) + 1.6) }      // blue tangs: in the water over the reef
+            if kind == 1 || hunter { low = max(low, height(x, z) + (hunter ? 0.35 : 0.5)); high = min(high, height(x, z) + 1.6) }      // blue tangs, and the hunter: in the water over the reef
             else if reef { high = min(high, height(x, z) + 0.9) }
             guard high > low + 0.02 else { continue }
             let to = SIMD3(x, between(low, high), z)
             guard open(to, clear: 0.10 + body) else { continue }
-            if kind > 2, n < 110, gap(to).far > 0.28 { continue }         // those that graze: beside a rock or a coral
+            if kind > 2, !hunter, n < 110, gap(to).far > 0.28 { continue }         // those that graze: beside a rock or a coral
             if let now, simd_distance(now, to) < 0.4 { continue }
             if n < 120, rnd() < 0.8, !seen(to) { continue }
             return to
@@ -479,10 +510,12 @@ final class SeabedShoal {
         // The reef fish: more of them the more tetras there are. A pair of clownfish to an anemone the eye can see,
         // the nearest first.
         big = []
+        hunt = Hunt()
         let share = pow(Float(count) / 240, 0.6)
         var homes = anemones.filter { $0.z > 0.9 && $0.z < 7 && abs($0.x) < 0.7 * $0.z }.sorted { $0.z < $1.z }
         for (k, r) in SeabedShoal.reef.enumerated() {
             var left = max(1, Int((Float(r.together) * r.groups * share).rounded()))
+            if k + 1 == SeabedShoal.hunter { left = seabedPredator ? 1 : 0 }
             while left > 0 {
                 let n = left - r.together == 1 ? left : min(left, r.together)
                 left -= n
@@ -503,6 +536,7 @@ final class SeabedShoal {
                                      school: schools.count - 1, kind: k + 1))
                     big.append(fish.count - 1)
                 }
+                if k + 1 == SeabedShoal.hunter { hunt.fish = fish.count - 1; hunt.wait = between(28, 50) }
             }
         }
     }
@@ -533,14 +567,16 @@ final class SeabedShoal {
     private func turned(_ a: Float) -> Float { a - 2 * .pi * (a / (2 * .pi)).rounded() }
 
     private func step(_ dt: Float) {
+        stepOthers(dt)
         angle(dt)
+        prowl(dt)
         for s in schools.indices {
             if schools[s].rest > 0 {
                 schools[s].rest -= dt
                 if schools[s].rest <= 0 {
                     if let home = schools[s].home { schools[s].to = beside(home, body: schools[s].body); schools[s].pace = between(0.03, 0.07) }
                     else { schools[s].to = somewhere(from: schools[s].at, body: schools[s].body, kind: schools[s].kind)
-                           schools[s].pace = schools[s].kind == 0 ? between(0.04, 0.10) : between(0.9, 1.6) * SeabedShoal.reef[schools[s].kind - 1].long }
+                           schools[s].pace = schools[s].kind == 0 ? between(0.04, 0.10) : (schools[s].kind == SeabedShoal.hunter ? between(0.35, 0.6) : between(0.9, 1.6)) * SeabedShoal.reef[schools[s].kind - 1].long }
                     schools[s].since = 0
                 }
             } else {
@@ -576,8 +612,9 @@ final class SeabedShoal {
             let sc = schools[f.school], idle = sc.rest > 0 && !going
             let dir = heading[i], v = moving[i]
             let reef = f.kind > 0, room = f.room, body = 2.4 * room          // (body: half its length, and a little)
+            let hunter = i == hunt.fish
             var pressed = false
-            let grazes = f.kind > 2 && idle && !going, often: Float = f.kind == 3 || f.kind == 4 ? 1 : 0.4
+            let grazes = f.kind > 2 && idle && !going && !hunter && f.fear < 0.1, often: Float = f.kind == 3 || f.kind == 4 ? 1 : 0.4
             var atRock = false
             var pull = SIMD3<Float>.zero          // where it would rather be going, as a push on its course
             var danger: Float = 0                 // how hard something in its way presses it to turn
@@ -585,7 +622,9 @@ final class SeabedShoal {
             var seen = 0
             var middle = SIMD3<Float>.zero, way = SIMD3<Float>.zero, shove = SIMD3<Float>.zero
             let apart = 1.6 * L * f.size
-            if reef {
+            if hunter {
+                // (the hunter looks at none of them: they keep off it)
+            } else if reef {
                 // a reef fish looks at every other: it keeps a body's length off each, and goes with those of its own group
                 for j in big where j != i && old[j].caught != 4 {
                     let o = old[j], d = o.p - f.p, far = simd_length(d), least = 0.56 * (f.long + o.long), off = 1.5 * least
@@ -631,6 +670,19 @@ final class SeabedShoal {
             // a mind of its own, changing slowly
             f.stray += (rnd() + rnd() + rnd() - 1.5) * 2.2 * dt.squareRoot()
             pull += SIMD3(cos(f.stray), 0.25 * sin(f.stray * 1.7 + f.seed * 9), sin(f.stray)) * (idle ? 0.07 : 0.035)
+            // the hunter (Predator.swift): after its prey it has nothing else in mind (`chase`: how fast it wants to go then);
+            // and every other fish minds the hunter
+            var chase: Float = -1
+            if hunter { chase = pursue(f, dir, &pull) } else if hunt.fish >= 0, !going { scare(&f, &pull, dt, late: i == hunt.prey && hunt.takes) }
+            // bait held out to them (`lure`): a tetra makes for it, the harder the farther off it is; among the others
+            // about it, it minds them again
+            var lured: Float = -1
+            if let lure, !reef, f.fear < 0.3 {
+                let d = lure - f.p
+                lured = simd_length(d)
+                let k = min(lured / 0.10, 1)
+                pull = pull * (1 - 0.8 * k) + d / max(lured, 1e-4) * (1.6 * k)
+            }
             // going for the bait, it has nothing else in mind: its nose to the worm
             var baitFar: Float = 9
             if going {
@@ -693,7 +745,7 @@ final class SeabedShoal {
             let top = surface - 0.13 - (going ? 0.4 * body : body)
             if f.p.y > top - 0.10 { let k = (f.p.y - (top - 0.10)) / 0.10; pull.y -= k * 1.2; danger = max(danger, k * 0.6) }
             // inside what the eye could take in, and never through the eye itself
-            let near = reef ? Float(0.9) : SeabedShoal.nearest, shy: Float = reef ? 0.3 : 0.1
+            let near = hunter ? Float(1.6) : (reef ? Float(0.9) : SeabedShoal.nearest), shy: Float = reef ? 0.3 : 0.1
             if f.p.z < near + shy { let k = (near + shy - f.p.z) / shy; pull.z += k * 1.4; danger = max(danger, k) }
             if f.p.z > SeabedShoal.far + 1, !going { pull.z -= (f.p.z - SeabedShoal.far - 1) * 1.5 }
             let edge = 0.95 * f.p.z + 0.6
@@ -701,43 +753,54 @@ final class SeabedShoal {
             pull.y -= v.y * 1.0           // a fish swims level when nothing makes it climb
             let hard = simd_length(pull)
             if hard > 1.6 { pull *= 1.6 / hard }
+            if hunter, hunt.mode == 2, danger > 0.9 { hunt.mode = 4; hunt.t = 0; hunt.misses += 1 }       // (a rock in its way: it breaks off)
 
             // The course it wants: what it has, bent by all of that. It turns towards it, the turn building up and
             // dying away; faster when something is right in its way.
-            let wish = v + pull * 0.5 + dir * 0.02
+            let wish = chase >= 0 ? pull + dir * 0.05 : v + pull * 0.5 + dir * 0.02
             let wl = max(simd_length(wish), 1e-5)
             let off = turned(atan2(wish.z, wish.x) - f.yaw)
-            let quick = (1 + 1.4 * min(danger, 1)) * (reef ? pow(f.size, -0.35) : 1)       // the larger the fish, the wider its turn
+            let quick = (1 + 1.4 * min(danger, 1)) * (reef ? pow(f.size, -0.35) : 1) * (hunter ? hunt.agile : (reef ? 1 + 1.2 * f.fear : 1))       // the larger the fish, the wider its turn
             // idling it barely moves; it keeps up with a shoal on its way, and hurries to catch up
             var want = (reef ? (0.10 + 0.25 * f.seed) * f.long : 0.022 + 0.022 * f.seed) + (idle || going ? 0 : sc.pace) + (going ? 0 : 1) * ((reef ? 0.10 : 0.12) * strayed + (reef ? 0.10 : 0.10) * max(simd_dot(pull, dir), -0.06))
             if going { want = min(0.03 + 0.5 * baitFar, 1.3 * f.long) }
+            if lured >= 0 { want = max(want, min(0.04 + 0.9 * lured, 0.45)) }
+            let rushing = lured > 0.2
+            if reef, !hunter { want += 3.2 * f.long * f.fear }
             if reef {
                 let yawTo = min(max(off * 2.6 * quick, -3.2 * quick), 3.2 * quick)
                 f.yawing += (yawTo - f.yawing) * min(1, 5.5 * quick * dt)
             } else {
                 f.kick -= dt; f.burst -= dt
-                if f.kick <= 0 || (danger > 0.5 && f.burst < -0.10) {
+                let scared = f.fear > 0.3
+                if f.kick <= 0 || (danger > 0.5 && f.burst < -0.10) || (rushing && f.burst < -0.05) || (scared && f.burst < -0.03 && f.peak < 0.25) {
                     // a kick: where it would go now, and a little off that of its own accord
-                    let calm = idle && strayed < 0.05 && danger < 0.2
+                    let calm = idle && strayed < 0.05 && danger < 0.2 && lured < 0
                     let till = calm ? between(0.5, 1.4) : 0.30 + 0.20 * (rnd() + rnd())
                     f.kick = till
                     f.burst = calm ? 0.13 : 0.17 + 0.06 * min(danger, 1)
-                    f.peak = min(max(want, 0.012) * till / (0.8 * (1 - exp(-till / 0.8))), danger > 0.3 ? 0.14 : 0.4)        // (so that from kick to kick it goes as fast as it wants)
+                    f.peak = min(max(want, 0.012) * till / (0.8 * (1 - exp(-till / 0.8))), danger > 0.3 ? 0.14 : (rushing ? 0.5 : 0.4))        // (so that from kick to kick it goes as fast as it wants)
                     f.aim = off + 0.35 * (rnd() + rnd() + rnd() - 1.5) * 2 * (danger > 0.2 ? 0.33 : 1)
                     f.aim = min(max(f.aim, -2.4), 2.4)
+                    if scared {         // a fright: a start, hard and at once, the way it means to go
+                        f.kick = between(0.18, 0.30); f.burst = 0.15
+                        f.peak = min(0.28 + 0.50 * f.fear * between(0.7, 1.1), danger > 0.3 ? 0.22 : 0.8)
+                        f.aim = min(max(off + 0.3 * (rnd() - 0.5), -2.8), 2.8)
+                    }
                 }
-                let yawTo: Float = f.burst > 0 ? min(max(f.aim / max(f.burst, 0.07), -9), 9) : (danger > 0.3 ? min(max(off * 2.6 * quick, -3.2 * quick), 3.2 * quick) : 0)
+                let yawTo: Float = f.burst > 0 ? min(max(f.aim / max(f.burst, 0.07), scared ? -18 : -9), scared ? 18 : 9) : (danger > 0.3 ? min(max(off * 2.6 * quick, -3.2 * quick), 3.2 * quick) : 0)
                 f.yawing += (yawTo - f.yawing) * min(1, (f.burst > 0 ? 22 : 9) * dt)
                 f.aim -= f.yawing * dt
             }
             f.yaw = turned(f.yaw + f.yawing * dt)
-            let steep: Float = reef ? (going ? 0.5 : 0.26) : 0.45
+            let keen = going || chase >= 0
+            let steep: Float = reef ? (keen ? 0.5 : 0.26) : 0.45
             let climb = min(max(asin(min(max(wish.y / wl, -1), 1)), -steep), steep)
             var pitchTo = min(max((climb - f.pitch) * 2.4 * quick, -1.6), 1.6) * (reef || f.burst > 0 || danger > 0.3 ? 1 : 0.2)
             let biting = reef && f.burst > 0
             if biting { pitchTo = f.burst > 0.20 ? -2.6 : 1.6 }          // (down fast, and up again)
             f.pitching += (pitchTo - f.pitching) * min(1, (biting ? 16 : 5) * dt)
-            f.pitch = min(max(f.pitch + f.pitching * dt, reef ? (biting ? -0.62 : (going ? -0.5 : -0.3)) : -0.6), reef ? (going ? 0.5 : 0.3) : 0.6)
+            f.pitch = min(max(f.pitch + f.pitching * dt, reef ? (biting ? -0.62 : (keen ? -0.5 : -0.3)) : -0.6), reef ? (keen ? 0.5 : 0.3) : 0.6)
             if reef {
                 want *= (1 - 0.35 * min(abs(f.yawing) / 3, 1)) * (1 - 0.6 * min(danger, 1))        // it slows to turn, and before what is in its way
                 // a bite: a nod of the head, 0.4 s long
@@ -747,9 +810,10 @@ final class SeabedShoal {
                     if fits(f.p + dir * 0.02, yaw: f.yaw, pitch: -0.66, long: f.long, spare: 0.05, bend: f.bend) { f.burst = 0.42 }      // (only where the whole nod is clear)
                 }
                 if f.burst > 0 { want *= 0.2; f.yawing *= 0.7 }
-                f.speed = min(max(f.speed + (want - f.speed) * min(1, 2.2 * dt), 0.004), min(2.2 * f.long, 0.30))
+                if hunter { f.speed = hunterPace(f.speed, want: want, chase: chase, danger: danger, dt) }
+                else { f.speed = min(max(f.speed + (want - f.speed) * min(1, (2.2 + 5 * f.fear) * dt), 0.004), min((2.2 + 3 * f.fear) * f.long, 0.30 + 0.5 * f.fear)) }
             } else if f.burst > 0 {
-                f.speed = min(f.speed + (f.peak - f.speed) * min(1, 14 * dt), 0.5)
+                f.speed = min(f.speed + (f.peak - f.speed) * min(1, 14 * dt), f.fear > 0.3 ? 0.85 : 0.5)
             } else {
                 f.speed = max(f.speed * exp(-dt / 0.8), 0.004)
             }
@@ -765,9 +829,10 @@ final class SeabedShoal {
                 var floor = height(f.p.x, f.p.z) + 2.15 * room, held = false
                 let from = f.p
                 var deepIn = false
-                for (along, high, size) in SeabedShoal.balls {
+                let shape = hunter ? SeabedShoal.slim : SeabedShoal.balls
+                for (along, high, size) in shape {
                     let q = f.p + (a * along + up * high + side * SeabedShoal.swing(along, f.bend)) * l, hit = gap(q), least = size * l + 0.04
-                    if hit.far < least { f.p += hit.out * min(least - hit.far, (least - hit.far > 0.03 ? 1.2 : 0.6) * dt); f.speed *= 0.85; held = true; if least - hit.far > 0.03 { deepIn = true } }
+                    if hit.far < least { f.p += hit.out * min(least - hit.far, max(least - hit.far > 0.03 ? 1.2 : 0.6, hunter ? 1.1 * f.speed : 0) * dt); f.speed *= 0.85; held = true; if least - hit.far > 0.03 { deepIn = true } }
                     floor = max(floor, heightUnder(q, size * l) + size * l + 0.015 + f.p.y - q.y)
                 }
                 let c = SeabedShoal.square(f.p.x, f.p.z)
@@ -780,7 +845,7 @@ final class SeabedShoal {
                 // (and off every line: each part of it, from the hook up)
                 for (k, line) in lines.enumerated() where line.state != 5 && !(going && k == f.hook) {
                     let mid = line.state >= 3 ? SIMD2(line.end.x, line.end.z) : SIMD2(line.x, line.z), low = min(line.end.y, surface - line.deep) - 0.09
-                    for (along, high, size) in SeabedShoal.balls {
+                    for (along, high, size) in shape {
                         let q = f.p + (a * along + up * high + side * SeabedShoal.swing(along, f.bend)) * l
                         guard q.y > low - size * l else { continue }
                         let off = SIMD2(q.x, q.z) - mid, far = simd_length(off), least = size * l + 0.02
@@ -788,13 +853,13 @@ final class SeabedShoal {
                     }
                 }
                 let moved = f.p - from, ml = simd_length(moved)
-                let cap: Float = (deepIn ? 1.2 : 0.6) * dt
+                let cap: Float = max(deepIn ? 1.2 : 0.6, hunter ? 1.1 * f.speed : 0) * dt        // (the hunter at speed: as fast as it came)
                 if ml > cap { f.p = from + moved * (cap / ml) }        // (never so far at once that it shows)
                 if held { f.p -= a * (f.speed / 0.8 * dt * 0.9) }
-                f.p.y = min(max(f.p.y, min(floor + 0.022, f.p.y + 0.45 * dt)), surface - 0.07 - 2.15 * room)
+                f.p.y = min(max(f.p.y, min(floor + 0.022, f.p.y + max(0.45, hunter ? 1.1 * f.speed : 0) * dt)), surface - 0.07 - 2.15 * room)
                 f.p.z = max(f.p.z, near)
             } else {
-                if danger > 0.05 {
+                if danger > 0.05 || f.fear > 0.05 {
                     let hit = gap(f.p)
                     if hit.far < 0.022 { f.p += hit.out * min(0.022 - hit.far, hit.far < 0.004 ? 1 : 0.12 * dt) }
                     let nose = gap(f.p + f.ahead * (0.5 * f.long))        // (it kicks fast: its nose is looked at too)
@@ -813,21 +878,25 @@ final class SeabedShoal {
                     }
                 }
                 let n = f.p + f.ahead * (0.5 * f.long)
-                f.p.y = min(max(f.p.y, height(f.p.x, f.p.z) + 0.022, min(height(n.x, n.z) + 0.015 + f.p.y - n.y, f.p.y + 0.5 * dt)), surface - 0.07)
+                f.p.y = min(max(f.p.y, height(f.p.x, f.p.z) + 0.022, min(height(n.x, n.z) + 0.015 + f.p.y - n.y, f.p.y + (f.fear > 0.05 ? 1.5 : 0.5) * dt)), surface - 0.07)
                 f.p.z = max(f.p.z, SeabedShoal.nearest)
             }
             // turning, it bends into the turn; its tail beats with its speed
-            let most_: Float = reef ? (f.kind == 2 ? 0.60 : 0.45) : 0.85, own = reef ? f.size.squareRoot() : 1
+            // (a tetra is small enough to flick round; a deep reef fish swings its head round first and its stiff body
+            // after; the barracuda, long and supple, lies in an arc, up to a right angle in a hard turn)
+            let most_: Float = hunter ? 1.57 : (reef ? (f.kind == 2 ? 0.95 : 0.80) : 0.85), own = reef ? f.size.squareRoot() : 1
             if reef {
-                // (the tail comes round in the time the fish takes to swim its own length, or a little under a second hovering)
-                let follow = min(max(f.long / max(f.speed, 0.01), 0.30), 0.80)
-                f.bend = min(max(f.bend + (f.yawing - f.bend / follow) * dt, -most_), most_)
+                // (the tail comes round in the time the fish takes to swim its own length, or about a second hovering:
+                // the longer that is, and the faster the head turns, the farther the tail is left behind)
+                let follow = min(max(f.long / max(f.speed, 0.01), 0.30), hunter ? 1.30 : 0.90)
+                f.bend = min(max(f.bend + ((hunter ? 1.5 : 1.7) * f.yawing - f.bend / follow) * dt, -most_), most_)
+                if hunter, hunt.mode == 3 { f.bend += (0.30 * sin(24 * hunt.t) * exp(-2.2 * hunt.t) - f.bend) * min(1, 12 * dt) }       // (it swallows: its head shakes)
                 // its breast fins: so many beats a second for its speed and its size, wider the faster up to a length a second
                 let pace = f.speed / f.long
-                f.beat = (f.beat + dt * 2 * .pi * min((0.81 + 0.76 * pace) * pow(0.28 / f.long, 0.36), 4.5)).truncatingRemainder(dividingBy: 2 * .pi)
+                f.beat = (f.beat + dt * 2 * .pi * min((0.81 + 0.76 * pace) * pow(0.28 / f.long, 0.36), hunter ? 6.5 : 4.5)).truncatingRemainder(dividingBy: 2 * .pi)
                 f.row += (min(0.22 + 0.78 * pace + 0.15 * min(abs(f.yawing), 2) + (biting ? 0.5 : 0), 1) - f.row) * min(1, 4 * dt)
                 // its tail: a tang's still unless it hurries; a clownfish's always going; the others' with their speed
-                let tail: Float = f.kind == 2 ? 0.55 + 0.5 * pace : (f.kind >= 5 ? 0.12 + 0.55 * pace : 1.2 * max(pace - 1.9, 0))
+                let tail: Float = hunter ? 0.30 + 0.45 * pace : f.kind == 2 ? 0.55 + 0.5 * pace : (f.kind >= 5 ? 0.12 + 0.55 * pace : 1.2 * max(pace - 1.9, 0))
                 f.amp += (min(tail, 1.7) - f.amp) * min(1, 4 * dt)
                 _ = own
             } else {
@@ -842,7 +911,7 @@ final class SeabedShoal {
     }
 
     /// The fish as they are at `time`: between the two steps it falls between.
-    private func write(at time: Double) {
+    func write(at time: Double) {
         let back = Float(min(max((clock - time) / SeabedShoal.tick, 0), 2))
         let a = back <= 1 ? was : was2, b = back <= 1 ? fish : was, t = back <= 1 ? 1 - back : 2 - back
         guard a.count == fish.count, b.count == fish.count else { return }
@@ -883,98 +952,28 @@ final class SeabedShoal {
             out.append(SIMD4(ahead.z, up.z, side.z, f.bend))
         }
         rig(into: &out)
+        writeOthers(into: &out, back: back, time: time)
         places = out
-    }
-
-    /// For testing (main's --fishcheck): the fish swum for so many seconds, and the worst of what was found. For a reef
-    /// fish, points all round its outline (nose, tail, back, belly, flanks) against the rocks, the corals and the floor;
-    /// how near two reef fish came, in body lengths; how near a tetra came to a reef fish's middle, in the reef fish's lengths.
-    func check(scene: SeabedScene, version: Int, count: Int, seconds: Double) -> String {
-        _ = update(time: 0, scene: scene, version: version, count: count)
-        var solid: Float = 9, floor: Float = 9, pair: Float = 9, tetra: Float = 9, eyeZ: Float = 9, fast: Float = 0, hop: Float = 0
-        var worst = "", lineGap: Float = 9
-        var small: Float = 9, smallFloor: Float = 9, mean: Float = 0, tally: Float = 0, still: Float = 0, stills: Float = 0
-        var t = 0.0
-        while t < seconds {
-            t += SeabedShoal.tick
-            let before = fish
-            _ = update(time: t, scene: scene, version: version, count: count)
-            for (i, f) in fish.enumerated() where f.kind == 0 {
-                let a = f.ahead
-                for x in [Float(0.5), 0, -0.5] { let q = f.p + a * (x * f.long); small = min(small, gap(q).far); smallFloor = min(smallFloor, q.y - height(q.x, q.z)) }
-                mean += f.speed; tally += 1
-                if schools[f.school].rest > 0 { still += f.speed; stills += 1 }
-                hop = max(hop, simd_distance(f.p, before[i].p) / Float(SeabedShoal.tick))
-            }
-            for (n, i) in big.enumerated() where fish[i].caught < 2 {
-                let f = fish[i], a = f.ahead, l = f.long
-                var side = simd_cross(a, SIMD3<Float>(0, 1, 0)); side = simd_normalize(side)
-                let up = simd_cross(side, a)
-                for (x, y, z) in [(Float(0.5), Float(0), Float(0)), (-0.5, 0, 0), (-0.5, 0.14, 0), (-0.5, -0.14, 0), (0.1, 0.25, 0), (0.1, -0.25, 0), (-0.2, 0.3, 0), (-0.2, -0.3, 0), (-0.3, 0.2, 0), (-0.3, -0.2, 0), (0.42, 0.06, 0), (0.42, -0.07, 0),
-                                  (0.15, 0, 0.08), (0.15, 0, -0.08), (0.3, 0.12, 0), (0.3, -0.12, 0)] {
-                    let q = f.p + (a * x + up * y + side * (z + SeabedShoal.swing(x, f.bend))) * l
-                    let g = gap(q).far, h = q.y - height(q.x, q.z)
-                    if g < solid || h < floor, min(g, h) < 0.005 { worst = String(format: "t %.1f kind %d point (%.2f %.2f %.2f) rock %.3f floor %.3f pitch %.2f burst %.2f speed %.2f idle %d p (%.2f %.2f %.2f) home %d", t, f.kind, x, y, z, g, h, f.pitch, f.burst, f.speed, schools[f.school].rest > 0 ? 1 : 0, f.p.x, f.p.y, f.p.z, schools[f.school].home != nil ? 1 : 0) }
-                    solid = min(solid, g); floor = min(floor, h)
-                }
-                eyeZ = min(eyeZ, f.p.z - 0.5 * l)
-                fast = max(fast, f.speed); hop = max(hop, simd_distance(f.p, before[i].p) / Float(SeabedShoal.tick))
-                for line in lines where line.state != 5 {        // (how near its outline came to a line it was not after)
-                    if f.caught == 1, lines[f.hook].x == line.x { continue }
-                    let mid = line.state >= 3 ? SIMD2(line.end.x, line.end.z) : SIMD2(line.x, line.z)
-                    for (x, y) in [(Float(0.5), Float(0)), (0.25, 0.1), (0.25, -0.1), (0, 0.2), (0, -0.2), (-0.25, 0.2), (-0.25, -0.2), (-0.5, 0)] {
-                        let q = f.p + (a * x + up * y + side * SeabedShoal.swing(x, f.bend)) * l
-                        if q.y > min(line.end.y, surface - line.deep) - 0.05 { lineGap = min(lineGap, simd_distance(SIMD2(q.x, q.z), mid)) }
-                    }
-                }
-                for j in big[(n + 1)...] where fish[j].caught < 2 { pair = min(pair, simd_distance(f.p, fish[j].p) / (0.5 * (l + fish[j].long))) }
-                for o in fish where o.kind == 0 {       // (1: on the surface of the rounded shape the reef fish and its fins fill)
-                    let d = (o.p - f.p) / l, e = SIMD3(simd_dot(d, a) / 0.52, simd_dot(d, up) / 0.40, simd_dot(d, side) / 0.12)
-                    if simd_length(d) < 1 { tetra = min(tetra, simd_length(e)) }
-                }
-            }
-        }
-        if !worst.isEmpty { print(worst) }
-        print(String(format: "%d lines (", lines.count) + lines.map { String(format: "x %.2f z %.2f hook %.2f m down", $0.x, $0.z, $0.deep) }.joined(separator: "; ")
-              + String(format: "); %d nibbles, %d catches; a free reef fish's outline to a line %.3f m; surface %.2f, eye %.2f", nibbles, catches, lineGap, surface, eye))
-        let homes = schools.filter { $0.home != nil }.count
-        print(String(format: "tetras: nose, middle and tail to rock or coral %.3f m, to floor or plant %.3f m; mean speed %.3f m/s, in a shoal that is staying %.3f, in one on its way %.3f", small, smallFloor, mean / max(tally, 1), still / max(stills, 1), (mean - still) / max(tally - stills, 1)))
-        return String(format: "%d fish, %d reef fish, %d anemone homes; outline to rock or coral %.3f m, to floor or plant %.3f m; two reef fish %.2f lengths; tetra to reef fish %.2f (1: touching); nearest the eye %.2f m; fastest %.2f m/s, moved %.2f m/s",
-                      fish.count, big.count, homes, solid, floor, pair, tetra, eyeZ, fast, hop)
-    }
-
-    /// One of each kind in a row before the eye, side on, so many metres off (FLOW_FISH_SHOW; FLOW_FISH_YAW turns them).
-    private static let show = Float(ProcessInfo.processInfo.environment["FLOW_FISH_SHOW"] ?? "")
-    private func specimens(at z: Float, time: Double) {
-        let yaw = (Float(ProcessInfo.processInfo.environment["FLOW_FISH_YAW"] ?? "") ?? 0) * .pi / 180
-        var x: Float = -0.5 * (SeabedShoal.reef.reduce(0) { $0 + $1.long + 0.03 } + 0.05)
-        fish = []
-        let only = Int(ProcessInfo.processInfo.environment["FLOW_FISH_ONLY"] ?? "")
-        for k in 0...SeabedShoal.reef.count {
-            let long = k == 0 ? SeabedShoal.length : SeabedShoal.reef[k - 1].long
-            if let only { if k != only { continue }; x = -0.5 * long }
-            fish.append(Fish(p: SIMD3(x + 0.5 * long, eye, z), yaw: yaw, pitch: 0, yawing: 0, pitching: 0, speed: 0.05, stray: 0,
-                             beat: Float(time * 6).truncatingRemainder(dividingBy: 2 * .pi), seed: 0.37, bend: Float(ProcessInfo.processInfo.environment["FLOW_FISH_BEND"] ?? "") ?? 0, amp: k == 0 || k == 2 ? 0.8 : (k >= 5 ? 0.5 : 0), size: long / SeabedShoal.length, school: 0, row: 0.9, kind: k))
-            x += long + 0.03
-        }
-        was = fish; was2 = fish; clock = time
-        write(at: time)
     }
 
     /// Moves the fish on to `time` and returns them as the shaders' SbRock, the farthest first, and the runs of
     /// them drawn from one model each.
     func update(time: Double, scene: SeabedScene, version: Int, count: Int) -> (places: [SIMD4<Float>], runs: [(model: Int, from: Int, count: Int)]) {
         lock.lock(); defer { lock.unlock() }
-        if groundOf != version { survey(scene); groundOf = version; asked = -1 }
-        guard count > 0 else { return ([], []) }
+        if groundOf != version { survey(scene); groundOf = version; asked = [] }
+        guard count > 0 else { return onlyOthers(time: time, scene: scene) }
         if let z = SeabedShoal.show { specimens(at: z, time: time); return (places, runs) }
-        if asked != count * 2 + (seabedFishing ? 1 : 0) {
-            asked = count * 2 + (seabedFishing ? 1 : 0)
+        let wanted = [count] + wantedNow
+        if asked != wanted {
+            asked = wanted
             place()
+            clock = time
             spawn(count, seed: scene.seed)
+            spawnOthers(seed: scene.seed)
             let more = Int(ProcessInfo.processInfo.environment["FLOW_SHOAL_RUN"] ?? "") ?? 0      // (to see them some seconds later)
             for _ in 0..<(450 + more * 30) { step(1.0 / 30) }        // already settled into shoals when first seen
             was = fish; was2 = fish
+            settleOthers()
             clock = time
             write(at: time)
             shown = time

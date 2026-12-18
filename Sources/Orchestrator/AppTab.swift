@@ -15,6 +15,7 @@ enum AppTab: String, CaseIterable, Identifiable, Hashable {
     case audio
     case weather
     case wallpaper
+    case video
 
     var id: String { rawValue }
 
@@ -33,6 +34,7 @@ enum AppTab: String, CaseIterable, Identifiable, Hashable {
         case .audio: return "music.note.list"
         case .weather: return "cloud.sun"
         case .wallpaper: return "water.waves"
+        case .video: return "film"
         }
     }
 
@@ -48,10 +50,11 @@ enum AppTab: String, CaseIterable, Identifiable, Hashable {
         case .audio: return "Audio"
         case .weather: return "Weather"
         case .wallpaper: return "Wallpaper"
+        case .video: return "Video"
         }
     }
 
-    // Default visual order = declaration order: Projects, Servers, Passwords, Assistant, Notes, Pull Requests, Security, Audio, Weather, Wallpaper.
+    // Default visual order = declaration order: Projects, Servers, Passwords, Assistant, Notes, Pull Requests, Security, Audio, Weather, Wallpaper, Video (Lab only).
     // The user can drag tabs into another order (`AppState.tabOrder`);
     // ⌘1…⌘9 follow whatever order is on screen.
 

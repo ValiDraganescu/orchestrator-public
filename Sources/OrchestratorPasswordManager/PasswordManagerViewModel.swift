@@ -108,6 +108,17 @@ public final class PasswordManagerViewModel: ObservableObject {
     /// when no migration was attempted.
     @Published public var headerMigrationWarning: String?
 
+    /// Why the vault is locked or couldn't switch key, for the unlock
+    /// screen: on the phone, "your Mac changed this vault's key, unlock to
+    /// switch" (`PasswordManagerViewModel+VaultKey`). Cleared by an unlock
+    /// that switches.
+    @Published public var vaultKeyNotice: String?
+    /// A key switch is running (re-sealing every value).
+    @Published public internal(set) var vaultKeyChangeRunning = false
+    /// The hub key id a phone tried to switch to and couldn't, so a pull
+    /// doesn't lock it again for the same key.
+    var failedFollowKeyID: String?
+
     /// Result of probing the link for an existing remote vault before the
     /// user creates a local one. `nil` while the probe is in flight (or
     /// before it has run); the sidebar shows a loading placeholder until
@@ -272,9 +283,10 @@ public final class PasswordManagerViewModel: ObservableObject {
             // Register the brand-new vault on the link: push the KDF
             // salt so the other device derives the same key. The entries
             // list is empty, so no replication is needed yet.
-            if let sync, let salt = self.database.header?.kdf.salt {
-                let saltB64 = salt.base64EncodedString()
-                Task { _ = try? await sync.setSalt(saltB64, baseRev: nil) }
+            if let sync, let header = self.database.header {
+                let saltB64 = header.kdf.salt.base64EncodedString()
+                let keyring = VaultKeyring.info(of: header)
+                Task { _ = try? await sync.setSalt(saltB64, baseRev: nil, keyring: keyring) }
             }
         } catch {
             throw PasswordManagerError.createFailed(error.localizedDescription)
@@ -323,10 +335,11 @@ public final class PasswordManagerViewModel: ObservableObject {
 
             try loadData()
 
-            // Background pull from the link — server-wins by `rev` for
-            // any entry the hub knows about that we don't or whose
-            // `rev` is newer than the local copy. Doesn't block unlock.
-            Task { [weak self] in await self?.pullFromLink() }
+            // Background: follow or lead a key change, then pull from the
+            // link — server-wins by `rev` for any entry the hub knows about
+            // that we don't or whose `rev` is newer than the local copy.
+            // Doesn't block unlock.
+            Task { [weak self] in await self?.afterUnlock(password: password) }
         } catch VaultError.headerTamperedError {
             // PRD_21 US-1/US-2: tamper produces a distinct error so the UI
             // can render the fixed message with no retry affordance.
@@ -522,7 +535,7 @@ public final class PasswordManagerViewModel: ObservableObject {
 
     /// Throttle stamp for `pushPendingEntries()` so event-driven pull
     /// bursts don't fan one stuck row out into N duplicate upserts.
-    private var lastPendingFlushAt: Date?
+    var lastPendingFlushAt: Date?
 
     /// Re-push every row still flagged `pending_push = 1`.
     ///
@@ -573,13 +586,19 @@ public final class PasswordManagerViewModel: ObservableObject {
     /// from its vault (`seedLink`); the phone waits for the Mac to.
     public func pullFromLink() async {
         guard let sync, let key = database.encryptionKey, isUnlocked else { return }
-        if let salt = try? await sync.getSalt(),
-           salt.salt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            if sync.seedsEmptyHub {
-                await seedLink(sync, key: key)
-                await syncAttachments()
+        if let salt = try? await sync.getSalt() {
+            if salt.salt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                if sync.seedsEmptyHub {
+                    await seedLink(sync, key: key)
+                    await syncAttachments()
+                }
+                return
             }
-            return
+            // The hub's rows are sealed under another key than ours: the
+            // Mac republishes its own, a phone stops until it switches.
+            if (salt.keyring?.keyID ?? "") != database.keyID {
+                guard await reconcileHubKey(sync) else { return }
+            }
         }
         let result: VaultListResult
         do {
@@ -634,7 +653,7 @@ public final class PasswordManagerViewModel: ObservableObject {
     /// then every entry — tombstones too — stamping each local row with the
     /// rev the hub gave it. Rows that fail stay `pending_push` for the next
     /// retry. One `loadData` at the end, not one per row.
-    func seedLink(_ sync: VaultSyncChannel, key: Data) async {
+    func seedLink(_ sync: VaultSyncChannel, key: VaultKeys) async {
         // Unlock and a vault event can both find the hub empty; seed once.
         guard !isSeeding, let salt = database.header?.kdf.salt else { return }
         isSeeding = true
@@ -642,7 +661,8 @@ public final class PasswordManagerViewModel: ObservableObject {
         let entries = (try? database.fetchAllEntriesIncludingDeleted()) ?? []
         let baseRev = max(entries.map(\.rev).max() ?? 0, database.header?.lastSeenRev ?? 0)
         do {
-            _ = try await sync.setSalt(salt.base64EncodedString(), baseRev: baseRev)
+            _ = try await sync.setSalt(salt.base64EncodedString(), baseRev: baseRev,
+                                       keyring: database.header.flatMap(VaultKeyring.info(of:)))
         } catch {
             Log.info("seedLink: set_salt failed: \(error)")
             return
@@ -675,7 +695,7 @@ public final class PasswordManagerViewModel: ObservableObject {
     /// build a fake sink with a counting decryptor without a channel.
     private func makeMergeSink(
         existingByID: [String: PasswordEntry],
-        key: Data
+        key: VaultKeys
     ) -> PullMerge.Sink {
         PullMerge.Sink(
             isPendingPush: { id in
@@ -789,22 +809,34 @@ public final class PasswordManagerViewModel: ObservableObject {
             throw PasswordManagerError.connectFailed("Could not fetch remote entries: \(error.localizedDescription)")
         }
 
-        // Derive the AES key locally with the hub's salt and the
-        // codebase's standard Argon2id parameters. The hub does NOT
-        // store iterations/memory/parallelism, so all clients MUST agree
-        // on these defaults.
-        let kdfParams = VaultCrypto.KDFParameters(salt: saltData)
-        let derivedKey = try await Task.detached(priority: .userInitiated) {
-            try VaultCrypto.deriveKey(password: password, parameters: kdfParams)
-        }.value
+        // The vault's key: a generation-2 hub publishes it wrapped
+        // (`keyring`, opened with the password and the hub's Argon2
+        // parameters); a generation-1 hub's key is the Argon2 output at the
+        // generation-1 defaults, which every device shares.
+        let hubKeyring = saltResult.keyring
+        let derivedKey: VaultKeys
+        do {
+            derivedKey = try await Task.detached(priority: .userInitiated) {
+                if let hubKeyring {
+                    var opened = try VaultKeyring.open(hubKeyring, salt: saltData, password: password)
+                    opened.kek.resetBytes(in: 0..<opened.kek.count)
+                    return VaultKeys(current: opened.vaultKey, generation: .gcm)
+                }
+                return VaultKeys.cbc(try VaultCrypto.deriveKey(
+                    password: password, parameters: VaultCrypto.KDFParameters(salt: saltData)))
+            }.value
+        } catch VaultError.wrongPassword {
+            throw PasswordManagerError.connectFailed("Wrong master password.")
+        }
 
         // Verify the password against the first decryptable entry. With
         // zero entries we have to accept on faith — the user gets a
         // working empty vault sealed with their password and the
         // server's salt; if they got the password wrong they will simply
         // re-create it. Documented trade-off.
+        // A generation-2 hub already checked it: its wrapped key opened.
         let liveEntries = listResult.entries.filter { ($0.deletedAt ?? "").isEmpty }
-        if let probe = liveEntries.first {
+        if hubKeyring == nil, let probe = liveEntries.first {
             guard VaultEntryCodec.decryptFromServer(probe, key: derivedKey) != nil else {
                 throw VaultError.wrongPassword
             }
@@ -814,7 +846,7 @@ public final class PasswordManagerViewModel: ObservableObject {
         // unlocks (after quit/relaunch) derive the same key from this
         // password — the regular `unlock(password:)` path doesn't change.
         do {
-            try await database.create(password: password, salt: saltData)
+            try await database.create(password: password, salt: saltData, keyring: hubKeyring)
         } catch let error as VaultError {
             throw PasswordManagerError.connectFailed(error.localizedDescription)
         } catch {

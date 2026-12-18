@@ -59,6 +59,13 @@ public enum Shell {
             let existingPath = env["PATH"] ?? ""
             env["PATH"] = existingPath.isEmpty ? orcDir : "\(orcDir):\(existingPath)"
         }
+        // The app's ffmpeg, ffprobe and uv last: they fill a gap (the video
+        // agent's tools run with `uv run --script`) and never shadow the
+        // user's own versions (docs/architecture/bundled-tooling.md).
+        if let helpers = BundledHelpers.directory {
+            let parts = (env["PATH"] ?? "").split(separator: ":").map(String.init)
+            if !parts.contains(helpers) { env["PATH"] = (parts + [helpers]).joined(separator: ":") }
+        }
 
         return env.map { "\($0.key)=\($0.value)" }
     }
@@ -111,7 +118,7 @@ public enum Shell {
     }
 
     /// Path to the bundled `orc` next to our executable, when it exists.
-    static func orcBinaryPath() -> String? {
+    public static func orcBinaryPath() -> String? {
         guard let exec = Bundle.main.executablePath else { return nil }
         let dir = (exec as NSString).deletingLastPathComponent
         let candidate = (dir as NSString).appendingPathComponent("orc")

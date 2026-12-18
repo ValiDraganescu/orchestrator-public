@@ -55,6 +55,7 @@ struct WindowCommands: Commands {
                 ContentPaneMenuItems(state: state)
                 SearchEverywhereMenuItem(state: state)
                 PromptQueueMenuItem(state: state, store: store)
+                ToolWindowMenuItems(state: state, store: store)
                 Divider()
             }
             FileViewerMenuItems()

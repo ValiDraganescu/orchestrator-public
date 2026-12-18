@@ -1,0 +1,357 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["numpy"]
+# ///
+"""Sound effects on this Mac: a library of free packs, folders of the user's own, and sounds made here.
+
+  sfx search WORDS… [--count 12] [--longest SECONDS]   find effects in the library (fetches the free packs first time)
+  sfx get PROJECT ID… [--as NAME]                      bring them into projects/<name>/media/ with their credit
+  sfx make KIND [--project PROJECT] [--dur S] [--pitch X] [--seed N] [--as NAME]
+                                                       make one here: whoosh, swish, riser, boom, hit, pop, ding,
+                                                       click, tick, glitch (no licence: you made it)
+  sfx propose PROJECT ID… [--note TEXT]                show these to the user as cards in the Video tab to pick from
+  sfx packs                                            what is in the library
+  sfx fetch [PACK…]                                    download the free packs (about 12 MB, all by default)
+  sfx add DIR --name NAME --licence TEXT [--credit TEXT] [--credit-required] [--url URL]
+                                                       add a folder of the user's own sounds (a Sonniss GDC bundle,
+                                                       packs they bought); nothing is copied until get
+
+search prints numbered results (ID = pack/name) and writes each one as a file to play in
+cache/sfx/<search>/ (the user plays them in the Video tab's Files). Propose by number and wait for the user's
+yes, unless they said to choose. get takes IDs or numbers of the last search. Without --project, make writes to
+cache/sfx/made/ to listen to first; with it, into the video's media/.
+
+The free packs are Kenney's (kenney.nl), CC0: interface clicks and confirmations, UI switches, digital and
+sci-fi sounds, foley (books, cloth, doors, footsteps, coins), casino (cards, dice, chips), short jingles. No
+whooshes, risers or impacts there: make those, or search Openverse with tools/stock search sound … --effect."""
+import argparse, json, math, re, subprocess, sys, time, wave
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+import lib
+
+LIB = lib.HOME / "library" / "sfx"
+INDEX = LIB / "index.json"
+CACHE = lib.CACHE / "sfx"
+PREVIEWS = CACHE / "previews.json"      # id -> the file a search made to play, for propose
+UA = "Orchestrator-video-tools/1.0 (macOS)"
+CC0 = ("CC0 1.0", "https://creativecommons.org/publicdomain/zero/1.0/")
+
+# Kenney's packs as he uploaded them to OpenGameArt (plain links; kenney.nl signs each download). Pinned by SHA-256.
+PACKS = {
+    "interface": ("Interface Sounds", "kenney_interfaceSounds.zip", "f2193d072726d6758a5f7871b2dcc54dcce0d5c35c6f0a62f92549b327c81232",
+                  "https://opengameart.org/content/interface-sounds", "interface ui click button menu confirm select open close back"),
+    "ui": ("UI SFX Set", "UI_SFX_Set.zip", "66026b9e39859b85964dbb3ee7a2d1fc46a6a406bb3e97c8b0defee0e25fb369",
+           "https://opengameart.org/content/51-ui-sound-effects-buttons-switches-and-clicks", "ui click switch button toggle tap"),
+    "digital": ("Digital SFX Set", "Digital_SFX_Set.zip", "022f0f4b73da55989567fe2b373c8af89d74f5d015257e293cab497ca606d063",
+                "https://opengameart.org/content/63-digital-sound-effects-lasers-phasers-space-etc", "digital electronic game laser zap tone beep"),
+    "scifi": ("Sci-fi Sounds", "sci-fi_sounds.zip", "119340f351a5098ad814f78719438c0da355a9ce8a4c8a3af6a8d48aa3d49e04",
+              "https://opengameart.org/content/sci-fi-sounds", "sci-fi scifi space futuristic computer machine"),
+    "rpg": ("RPG Sound Effects", "RPGsounds_Kenney.zip", "3ae398ad63e293f9c450bda22d5d81c3af69c74df66fc1400f33c012c0bbc231",
+            "https://opengameart.org/content/50-rpg-sound-effects", "foley rpg game"),
+    "casino": ("Casino Audio", "kenney_casino-audio.zip", "f36250766ac5bc378c13708ddf12a23a8e54a3251f8d482c7536e51b5dbafa18",
+               "https://opengameart.org/content/54-casino-sound-effects-cards-dice-chips", "casino game table"),
+    "jingles": ("Music Jingles", "jingleSounds_Kenney.zip", "be324b6cf26e35c95c2a344569a2470512819d0246cc81328bef3499de3682e5",
+                "https://opengameart.org/content/85-short-music-jingles", "jingle sting music short melody logo"),
+}
+# Words people ask for → words in the files' names.
+ALSO = {
+    "button": "click switch tap select", "tap": "click switch", "notification": "bong confirmation pluck maximize ding glass",
+    "success": "confirmation jingle powerup win", "win": "jingle powerup", "error": "error glitch back",
+    "coin": "coins chips handle", "money": "coins chips", "laser": "phaser laser zap", "power": "powerup",
+    "typing": "click tick", "keyboard": "click tick", "page": "book flip", "paper": "book flip page", "step": "footstep",
+    "walk": "footstep", "card": "card cards", "swipe": "card shove swish", "alarm": "bong", "alert": "bong error",
+    "transition": "phaser swish", "pop": "drop pluck", "bubble": "drop pluck", "open": "open maximize", "close": "close minimize",
+}
+SOUND_EXT = {".wav", ".mp3", ".ogg", ".m4a", ".aif", ".aiff", ".flac", ".caf"}
+PLAYS = {".wav", ".mp3", ".m4a", ".aif", ".aiff", ".caf"}   # what the engine's AVFoundation reads; the rest become WAV
+
+def words_of(name):
+    s = re.sub(r"([a-z])([A-Z])", r"\1 \2", Path(name).stem)
+    return [w for w in re.split(r"[^a-zA-Z]+", s.lower()) if w]
+
+def bare(name):
+    """A file name without a sound extension (Path.stem would cut "sfx-boom-p0.8" at the dot)."""
+    return re.sub(r"\.(wav|mp3|m4a|ogg|aiff?|flac|caf)$", "", name, flags=re.I)
+
+def stem(w):
+    return w[:-1] if len(w) > 3 and w.endswith("s") else w
+
+# ---- The library
+
+def load_index():
+    return json.loads(INDEX.read_text()) if INDEX.exists() else {"packs": {}, "sounds": []}
+
+def save_index(ix):
+    LIB.mkdir(parents=True, exist_ok=True); INDEX.write_text(json.dumps(ix, indent=1, ensure_ascii=False) + "\n")
+
+def durations(files):
+    def one(f):
+        try: return round(lib.duration(f), 3)
+        except Exception: return None
+    with ThreadPoolExecutor(8) as ex: return list(ex.map(one, files))
+
+def index_folder(ix, pack, folder, tags, meta):
+    files = sorted(p for p in Path(folder).rglob("*") if p.suffix.lower() in SOUND_EXT and not p.name.startswith("."))
+    files = [f for f in files if f.stem.lower() != "preview"]
+    ix["sounds"] = [s for s in ix["sounds"] if s["pack"] != pack]
+    for f, d in zip(files, durations(files)):
+        folders = [w for part in f.relative_to(folder).parent.parts for w in words_of(part)]
+        ix["sounds"].append({"id": f"{pack}/{f.stem}", "pack": pack, "file": str(f), "dur": d,
+                             "words": sorted(set(words_of(f.name) + folders + tags.split()))})
+    ix["packs"][pack] = dict(meta, count=len(files), folder=str(folder))
+    return len(files)
+
+def fetch(names):
+    ix = load_index(); got = 0
+    for key in names:
+        if key not in PACKS: lib.die(f"no pack {key}; packs: {', '.join(PACKS)}")
+        title, zipname, sha, page, tags = PACKS[key]
+        folder = LIB / key
+        if key in ix["packs"] and folder.exists(): continue
+        zp = LIB / zipname; LIB.mkdir(parents=True, exist_ok=True)
+        r = subprocess.run(["curl", "-fsSL", "--max-time", "120", "-A", UA, "-o", str(zp) + ".part",
+                            f"https://opengameart.org/sites/default/files/{zipname}"], capture_output=True)
+        if r.returncode: lib.die(f"could not download {title}: {r.stderr.decode(errors='replace').strip()}")
+        Path(str(zp) + ".part").rename(zp)
+        have = subprocess.run(["shasum", "-a", "256", str(zp)], capture_output=True, text=True).stdout.split()[0]
+        if have != sha: zp.unlink(); lib.die(f"{title}: the download changed (SHA-256 {have}); not used")
+        subprocess.run(["rm", "-rf", str(folder)]); folder.mkdir(parents=True)
+        subprocess.run(["ditto", "-x", "-k", str(zp), str(folder)], check=True); zp.unlink()
+        n = index_folder(ix, key, folder, tags, {"title": title, "author": "Kenney", "author_url": "https://kenney.nl",
+                                                 "page": page, "licence": CC0[0], "licence_url": CC0[1], "credit_required": False})
+        print(f"{title}: {n} sounds (Kenney, CC0)"); got += 1
+    save_index(ix)
+    return got
+
+def ensure_library():
+    ix = load_index()
+    missing = [k for k in PACKS if k not in ix["packs"]]
+    if missing:
+        print(f"fetching the free packs (Kenney, CC0, about 12 MB) into {LIB}", file=sys.stderr); fetch(missing)
+        ix = load_index()
+    return ix
+
+def search(o):
+    ix = ensure_library()
+    q = [stem(w) for w in words_of(" ".join(o.words).replace("-", " "))]
+    if not q: lib.die("search needs words")
+    scored = []
+    for s in ix["sounds"]:
+        if o.longest and (s["dur"] or 0) > o.longest: continue
+        have = {stem(w) for w in s["words"]}; name = {stem(w) for w in words_of(s["id"].split("/", 1)[1])}
+        score = 0
+        for w in q:
+            if w in name: score += 3
+            elif w in have: score += 1.5
+            elif any(stem(x) in name for x in ALSO.get(w, "").split()): score += 1      # a word it means, in the name
+            elif any(stem(x) in have for x in ALSO.get(w, "").split()): score += 0.5
+            elif any(h.startswith(w) or w.startswith(h) for h in name if len(h) > 2 and len(w) > 2): score += 1
+        if score: scored.append((score, s))
+    scored.sort(key=lambda x: (-x[0], x[1]["id"]))
+    # Many files of one name differ only by take (click_001…_005): show at most 3 of each, so a page is varied.
+    seen, picked = {}, []
+    for _, s in scored:
+        key = s["pack"] + ":" + " ".join(words_of(s["id"].split("/", 1)[1]))
+        if seen.get(key, 0) >= 3: continue
+        seen[key] = seen.get(key, 0) + 1; picked.append(s)
+        if len(picked) >= o.count: break
+    if not picked:
+        print("nothing in the library; try other words, `sfx make` (whoosh, riser, boom…) or tools/stock search sound … --effect"); return
+    slug = re.sub(r"[^a-z0-9]+", "-", " ".join(o.words).lower()).strip("-")[:40] or "search"
+    d = CACHE / slug; subprocess.run(["rm", "-rf", str(d)]); d.mkdir(parents=True)
+    def preview(i_s):
+        i, s = i_s; src = Path(s["file"]); out = d / f"{i:02d}-{re.sub(r'[^A-Za-z0-9-]+', '-', s['id'])}{src.suffix.lower() if src.suffix.lower() in PLAYS else '.wav'}"
+        if src.suffix.lower() in PLAYS: subprocess.run(["cp", "-c", str(src), str(out)])
+        else: lib.ffmpeg("-i", str(src), str(out))
+        return s["id"], str(out)
+    with ThreadPoolExecutor(6) as ex: made = dict(ex.map(preview, enumerate(picked, 1)))
+    seen = json.loads(PREVIEWS.read_text()) if PREVIEWS.exists() else {}
+    seen.update(made); PREVIEWS.write_text(json.dumps(seen))
+    packs = ix["packs"]
+    for i, s in enumerate(picked, 1):
+        p = packs.get(s["pack"], {})
+        print(f"{i:2d}  {s['id']:<34} {s['dur'] or 0:5.2f} s  {p.get('title', s['pack'])} ({p.get('licence', '?')})")
+    (CACHE / "last.json").write_text(json.dumps([s["id"] for s in picked]))
+    print("sounds", d)
+
+def resolve(refs):
+    last = json.loads((CACHE / "last.json").read_text()) if (CACHE / "last.json").exists() else []
+    ix = load_index(); by = {s["id"]: s for s in ix["sounds"]}; out = []
+    for r in refs:
+        if r.isdigit():
+            if not 0 < int(r) <= len(last): lib.die(f"no result {r} in the last search")
+            r = last[int(r) - 1]
+        if r not in by: lib.die(f"no sound {r} in the library")
+        out.append(by[r])
+    return out, ix["packs"]
+
+def project_dir(name):
+    d = Path(name) if (Path(name) / "edit.json").exists() else lib.PROJECTS / name
+    if not d.is_dir(): lib.die(f"no video {name}")
+    return d
+
+def get(o):
+    d = project_dir(o.project); media = d / "media"; media.mkdir(exist_ok=True)
+    sounds, packs = resolve(o.ids)
+    if o.as_ and len(sounds) > 1: lib.die("--as names one sound")
+    for s in sounds:
+        src = Path(s["file"]); p = packs.get(s["pack"], {})
+        if not src.exists(): lib.die(f"{s['id']}: {src} is gone (sfx fetch, or add the folder again)")
+        ext = src.suffix.lower() if src.suffix.lower() in PLAYS else ".wav"
+        base = o.as_ or "sfx-" + re.sub(r"[^a-z0-9]+", "-", s["id"].lower()).strip("-")
+        out = media / (bare(base) + ext)
+        if ext == src.suffix.lower(): subprocess.run(["cp", "-c", str(src), str(out)], check=True)
+        else: lib.ffmpeg("-i", str(src), str(out))
+        name = s["id"].split("/", 1)[1]
+        who = p.get("author") or p.get("title") or s["pack"]
+        credit = p.get("credit") or (f"Sound “{name}” by {who}" + (f" ({p['author_url'].replace('https://', '')})" if p.get("author_url") else "")
+                                     + f", {p.get('licence', '?')}")
+        lib.record_credit(d, out, {"source": "kenney" if s["pack"] in PACKS else f"library:{s['pack']}", "ref": s["id"],
+                                   "title": name, "author": p.get("author"), "author_url": p.get("author_url"), "page": p.get("page"),
+                                   "licence": p.get("licence"), "licence_url": p.get("licence_url"),
+                                   "credit_required": bool(p.get("credit_required")), "credit": credit})
+        print(f"{out.relative_to(d)}  {s['dur'] or 0:.2f} s  ({p.get('licence', '?')})")
+
+def propose(o):
+    """Offer the user a few sounds as cards in the Video tab (each plays there); the pick comes back as a message."""
+    sounds, packs = resolve(o.ids)
+    seen = json.loads(PREVIEWS.read_text()) if PREVIEWS.exists() else {}
+    items = []
+    for n, s in enumerate(sounds, 1):
+        p = packs.get(s["pack"], {}); f = seen.get(s["id"])
+        if not f or not Path(f).exists():
+            src = Path(s["file"]); CACHE.mkdir(parents=True, exist_ok=True)
+            f = str(src) if src.suffix.lower() in PLAYS else str(CACHE / (re.sub(r"[^A-Za-z0-9-]+", "-", s["id"]) + ".wav"))
+            if not Path(f).exists(): lib.ffmpeg("-i", str(src), f)
+        items.append({"n": n, "ref": s["id"], "kind": "sound", "title": s["id"].split("/", 1)[1], "by": p.get("author") or "",
+                      "library": p.get("title") or s["pack"], "licence": p.get("licence"), "credit_required": bool(p.get("credit_required")),
+                      "duration": s["dur"], "page": p.get("page"), "preview": f})
+    out = lib.propose(o.project, items, o.note or "", f"tools/sfx get {o.project} REF")
+    print("proposed in the Video tab:", out)
+
+def packs(_):
+    ix = load_index()
+    for key, (title, *_rest) in PACKS.items():
+        p = ix["packs"].get(key)
+        print(f"{key:<10} {title:<20} {'%d sounds' % p['count'] if p else 'not fetched (sfx fetch)'}  Kenney, CC0")
+    for key, p in ix["packs"].items():
+        if p.get("user"): print(f"{key:<10} {p['title']:<20} {p['count']} sounds  {p.get('licence')}  ({p['folder']})")
+
+def add(o):
+    folder = Path(o.dir).expanduser().resolve()
+    if not folder.is_dir(): lib.die(f"no folder {folder}")
+    key = re.sub(r"[^a-z0-9]+", "-", o.name.lower()).strip("-")
+    if key in PACKS: lib.die(f"{key} is a free pack's name; pick another")
+    ix = load_index()
+    n = index_folder(ix, key, folder, "", {"title": o.name, "user": True, "licence": o.licence, "credit": o.credit,
+                                           "credit_required": o.credit_required, "page": o.url})
+    save_index(ix)
+    print(f"{o.name}: {n} sounds indexed from {folder} (left where they are)")
+
+# ---- Made here
+
+RATE = 48000
+
+def make(o):
+    import numpy as np
+    rng = np.random.default_rng(o.seed)
+    kind = o.kind
+    defaults = {"whoosh": 0.8, "swish": 0.35, "riser": 2.5, "boom": 1.6, "hit": 0.6, "pop": 0.15, "ding": 1.6,
+                "click": 0.04, "tick": 0.05, "glitch": 0.5}
+    if kind not in defaults: lib.die(f"make knows {', '.join(defaults)}")
+    dur = o.dur or defaults[kind]; n = int(dur * RATE); t = np.arange(n) / RATE; x = t / dur; pitch = o.pitch
+
+    def bandpass(sig, centre, q):
+        # A biquad band-pass whose centre moves every sample (RBJ cookbook, constant skirt).
+        out = np.zeros_like(sig); x1 = x2 = y1 = y2 = 0.0
+        w = 2 * math.pi * np.clip(centre, 20, RATE * 0.45) / RATE; alpha = np.sin(w) / (2 * q); cw = np.cos(w)
+        for i in range(len(sig)):
+            a0 = 1 + alpha[i]; b0 = alpha[i] / a0; a1 = -2 * cw[i] / a0; a2 = (1 - alpha[i]) / a0
+            y = b0 * sig[i] - b0 * x2 - a1 * y1 - a2 * y2
+            x2, x1, y2, y1 = x1, sig[i], y1, y
+            out[i] = y
+        return out
+
+    def env(attack, peak_at=None):
+        if peak_at is None: return np.minimum(1, t / max(attack, 1e-4))
+        return np.where(x < peak_at, (x / peak_at) ** 2, ((1 - x) / (1 - peak_at)) ** 1.5)
+
+    left = right = None
+    if kind in ("whoosh", "swish"):
+        lo, hi = (250, 2600) if kind == "whoosh" else (1200, 7000)
+        centre = (lo + (hi - lo) * np.sin(math.pi * x) ** 1.5) * pitch
+        s = bandpass(rng.standard_normal(n), centre, 1.2 if kind == "whoosh" else 1.6) * env(0, 0.62)
+        pan = x  # moves left to right as it passes
+        left, right = s * np.cos(pan * math.pi / 2), s * np.sin(pan * math.pi / 2)
+    elif kind == "riser":
+        centre = 200 * (30 ** (x ** 1.6)) * pitch
+        noise = bandpass(rng.standard_normal(n), centre, 2.0)
+        f = 110 * pitch * (8 ** (x ** 1.4)); tone = np.sin(2 * math.pi * np.cumsum(f) / RATE)
+        s = (noise * 0.8 + tone * 0.35) * x ** 2.2 * np.minimum(1, (1 - x) / 0.01)
+    elif kind in ("boom", "hit"):
+        f0, f1, decay = (95, 32, 0.45) if kind == "boom" else (180, 60, 0.12)
+        f = (f1 + (f0 - f1) * np.exp(-t / 0.08)) * pitch
+        body = np.sin(2 * math.pi * np.cumsum(f) / RATE) * np.exp(-t / decay)
+        crack = rng.standard_normal(n) * np.exp(-t / (0.012 if kind == "boom" else 0.006))
+        crack = np.convolve(crack, np.ones(6) / 6, "same")
+        s = body + crack * (0.5 if kind == "boom" else 0.8)
+        if kind == "boom": s += bandpass(rng.standard_normal(n), np.full(n, 120.0), 0.7) * np.exp(-t / 0.35) * 0.6
+    elif kind == "pop":
+        f = (900 * np.exp(-t / 0.02) + 260) * pitch
+        s = np.sin(2 * math.pi * np.cumsum(f) / RATE) * np.exp(-t / 0.035) * np.minimum(1, t / 0.001)
+    elif kind == "ding":
+        f0 = 880 * pitch
+        s = sum(a * np.sin(2 * math.pi * f0 * r * t) * np.exp(-t / d) for r, a, d in
+                [(1, 1, 0.9), (2.76, 0.45, 0.35), (5.4, 0.25, 0.18), (8.93, 0.12, 0.08)]) * np.minimum(1, t / 0.002)
+    elif kind in ("click", "tick"):
+        f0 = (3200 if kind == "click" else 1500) * pitch
+        s = np.sin(2 * math.pi * f0 * t) * np.exp(-t / 0.004) + rng.standard_normal(n) * np.exp(-t / 0.0015) * 0.5
+    elif kind == "glitch":
+        s = np.zeros(n); i = 0
+        while i < n:
+            m = int(rng.integers(RATE // 100, RATE // 20)); f = rng.choice([110, 220, 440, 880, 1760]) * pitch
+            seg = np.sign(np.sin(2 * math.pi * f * np.arange(m) / RATE)) * rng.uniform(0.2, 1)
+            if rng.random() < 0.35: seg = rng.standard_normal(m) * 0.6
+            if rng.random() < 0.2: seg[:] = 0
+            s[i:i + m] = seg[: n - i]; i += m
+        s = np.round(s * 6) / 6
+    if left is None: left = right = s
+    pair = np.stack([left, right], 1)
+    fade = min(n // 4, int(0.003 * RATE))
+    if fade: pair[:fade] *= np.linspace(0, 1, fade)[:, None]; pair[-fade:] *= np.linspace(1, 0, fade)[:, None]
+    pair *= 0.89 / max(1e-9, np.abs(pair).max())   # -1 dBFS peak; render sets the loudness
+    pcm = (pair * 32767).astype("<i2").tobytes()
+
+    if o.project:
+        d = project_dir(o.project); folder = d / "media"; folder.mkdir(exist_ok=True)
+    else:
+        d = None; folder = CACHE / "made"; folder.mkdir(parents=True, exist_ok=True)
+    name = o.as_ or f"sfx-{kind}" + ("" if o.pitch == 1 else f"-p{o.pitch:g}") + (f"-{o.seed}" if o.seed is not None else "")
+    out = folder / (bare(name) + ".wav"); k = 2
+    while d is not None and out.exists() and not o.as_: out = folder / f"{bare(name)}-{k}.wav"; k += 1
+    with wave.open(str(out), "wb") as w:
+        w.setnchannels(2); w.setsampwidth(2); w.setframerate(RATE); w.writeframes(pcm)
+    if d is not None:
+        args = f"{kind} --dur {dur:g}" + (f" --pitch {o.pitch:g}" if o.pitch != 1 else "") + (f" --seed {o.seed}" if o.seed is not None else "")
+        lib.record_credit(d, out, {"source": "made", "note": f"made by tools/sfx make {args}"})
+        print(f"{out.relative_to(d)}  {dur:.2f} s")
+    else:
+        print(out)
+
+def main():
+    ap = argparse.ArgumentParser(prog="sfx", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("search"); s.add_argument("words", nargs="+"); s.add_argument("--count", type=int, default=12)
+    s.add_argument("--longest", type=float, help="leave out sounds longer than this, in seconds"); s.set_defaults(fn=search)
+    g = sub.add_parser("get"); g.add_argument("project"); g.add_argument("ids", nargs="+"); g.add_argument("--as", dest="as_"); g.set_defaults(fn=get)
+    m = sub.add_parser("make"); m.add_argument("kind"); m.add_argument("--project"); m.add_argument("--dur", type=float)
+    m.add_argument("--pitch", type=float, default=1.0); m.add_argument("--seed", type=int); m.add_argument("--as", dest="as_"); m.set_defaults(fn=make)
+    r = sub.add_parser("propose"); r.add_argument("project"); r.add_argument("ids", nargs="+"); r.add_argument("--note"); r.set_defaults(fn=propose)
+    sub.add_parser("packs").set_defaults(fn=packs)
+    f = sub.add_parser("fetch"); f.add_argument("packs", nargs="*"); f.set_defaults(fn=lambda o: print(f"{fetch(o.packs or list(PACKS))} fetched") )
+    a = sub.add_parser("add"); a.add_argument("dir"); a.add_argument("--name", required=True); a.add_argument("--licence", required=True)
+    a.add_argument("--credit"); a.add_argument("--credit-required", action="store_true"); a.add_argument("--url"); a.set_defaults(fn=add)
+    o = ap.parse_args(); o.fn(o)
+
+main()

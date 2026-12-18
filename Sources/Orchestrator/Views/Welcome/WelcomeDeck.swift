@@ -72,7 +72,7 @@ enum WelcomeDeck {
                             image: "projects", focus: CGRect(x: 0.36, y: 0.0, width: 0.64, height: 0.42)),
                 WelcomePage("Worktrees without the ceremony", "Give an agent its own branch and folder in one click, then merge and clean up from the same place.",
                             image: "projects", focus: CGRect(x: 0.0, y: 0.04, width: 0.42, height: 0.36)),
-                WelcomePage("Files, diffs and the Library", "Read and edit files beside the terminal. The Library holds the project's features, knowledge base, issues, security and databases.",
+                WelcomePage("Files, diffs and the ribbon", "Read and edit files beside the terminal. The ribbon at the right opens the project's features, knowledge base, artifacts, security and databases beside it.",
                             image: "projects", focus: CGRect(x: 0.0, y: 0.5, width: 0.42, height: 0.44)),
             ]
         case .assistant:
@@ -130,6 +130,8 @@ enum WelcomeDeck {
                 WelcomePage("A wallpaper that moves", "Particle flows, nebulae, Lenia creatures or a sea floor on every desktop, drawn by a helper that slows down when windows cover it. It stays off until you switch it on in its tab.",
                             image: "wallpaper"),
             ]
+        // Lab only for now, so not in `features`.
+        case .video: return []
         case .launcher:
             return [
                 WelcomePage("One key for apps, files and windows", "Press ⌘Space in any app: open an app or a file, type a calculation, or snap the front window to a half, a third or a corner. Each layout can have its own hotkey.",

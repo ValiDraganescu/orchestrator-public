@@ -3,7 +3,7 @@ import OrchestratorProjectDocs
 import OrchestratorUI
 import SwiftUI
 
-/// Library ▸ Project tree: every page of the project by entry point, read from the code by the
+/// The Project tree tool window: every page of the project by entry point, read from the code by the
 /// profile's `tree` module. Each page lists the features whose docs mention its path and opens
 /// its source file. Everything the operator picks is in `ProjectDocsNavigation`.
 struct ProjectTreePage: View {
@@ -126,7 +126,7 @@ private struct ProjectTreePageBody: View {
         }
     }
 
-    /// Library ▸ Features, on that feature (its last tab).
+    /// The Features tool window, on that feature (its last tab).
     private func open(_ feature: ProjectTreeFeature) {
         openDocsLink(DocsLink(projectID: project.id, path: "\(folder)/features/\(feature.id)"))
     }

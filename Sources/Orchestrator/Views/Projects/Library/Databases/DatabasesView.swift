@@ -3,7 +3,7 @@ import OrchestratorCore
 import OrchestratorDatabases
 import OrchestratorUI
 
-/// Project ▸ Library ▸ Databases: the connections tree on the left, the
+/// The Databases tool window: the connections tree on the left, the
 /// page `DatabaseWorkspace.page` names (console, table, saved queries,
 /// findings) with the strip over it, and the DB agent's panel on the right
 /// when open (`DBAgentPanel`). Everything is the

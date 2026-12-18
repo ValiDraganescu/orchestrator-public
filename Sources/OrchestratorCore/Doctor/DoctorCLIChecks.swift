@@ -1,10 +1,11 @@
 import Foundation
+import OrchestratorShared
 
 /// Command-line tools: present on this machine, which version, logged in
 /// where it matters. Binaries resolve the way the app resolves them
 /// (well-known paths, then the login-shell PATH), never through a shell.
 public enum DoctorCLIChecks {
-    public static var checks: [DoctorCheck] { [git, gh, claude, grok, node, jq] }
+    public static var checks: [DoctorCheck] { [git, gh, claude, grok, node, helpers] }
 
     static let git = DoctorCheck(id: "cli.git", group: .cli, name: "git", neededBy: ["worktrees", "pull-requests"]) { c in
         guard let bin = DoctorProbe.resolve("git", preferring: ["/usr/bin/git"]) else {
@@ -135,13 +136,22 @@ public enum DoctorCLIChecks {
         return c.ok(parts.joined(separator: " · "))
     }
 
-    static let jq = DoctorCheck(id: "cli.jq", group: .cli, name: "jq", neededBy: ["agents"]) { c in
-        guard let bin = DoctorProbe.resolve("jq") else {
-            return c.missing("not found", impact: "the Bash denylist hook fails open, so dangerous commands are not blocked",
-                             fix: "nix profile install nixpkgs#jq")
+    /// The app's own ffmpeg, ffprobe and uv (`BundledHelpers`,
+    /// `Contents/Helpers/bin`): watch_video, YouTube downloads and the video
+    /// agent's tools. Missing only in a build without them (`swift run`, or
+    /// a bundle made without `scripts/build-helpers.sh`).
+    static let helpers = DoctorCheck(id: "cli.helpers", group: .cli, name: "ffmpeg · ffprobe · uv (in the app)", neededBy: ["video", "audio", "watch-video"]) { c in
+        let names = ["ffmpeg", "ffprobe", "uv"]
+        let absent = names.filter { BundledHelpers.path($0) == nil }
+        guard absent.isEmpty, let ffmpeg = BundledHelpers.path("ffmpeg"), let uv = BundledHelpers.path("uv") else {
+            return c.missing("\(absent.joined(separator: ", ")) not in this build",
+                             impact: "watch_video, YouTube downloads and the Video tab's tools look for their own on the login PATH, or build ffmpeg with nix",
+                             fix: "build the app with `make app` (scripts/build-helpers.sh makes them)")
         }
-        let out = await DoctorProbe.run(bin, ["--version"], tag: "jq-version")
-        let version = DoctorParsers.version(in: out.firstLine) ?? "unknown version"
-        return c.ok("\(version) · \(DoctorProbe.abbreviate(bin)) · the Bash denylist hook can parse tool input")
+        let ff = await DoctorProbe.run(ffmpeg, ["-hide_banner", "-version"], tag: "ffmpeg-version")
+        let uvOut = await DoctorProbe.run(uv, ["--version"], tag: "uv-version")
+        let ffVersion = DoctorParsers.version(in: ff.firstLine) ?? "?"
+        let uvVersion = DoctorParsers.version(in: uvOut.firstLine) ?? "?"
+        return c.ok("ffmpeg \(ffVersion) · uv \(uvVersion) · \(DoctorProbe.abbreviate(BundledHelpers.directory ?? ""))")
     }
 }

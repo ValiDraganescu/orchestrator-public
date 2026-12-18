@@ -24,7 +24,7 @@ public enum SessionRole: Hashable, Sendable {
     case background
 }
 
-/// Library ▸ Databases for every project: connections (per project), their
+/// The Databases tool window for every project: connections (per project), their
 /// open sessions, the schema cache, and the published state of the Inbox,
 /// write approvals, findings and captures. One per app, owned by
 /// `OrchestratorApp`, injected as an `@EnvironmentObject`.
@@ -183,7 +183,7 @@ public final class DatabaseExplorerStore: ObservableObject {
         if let pending = connecting[key] { return try await pending.value }
         guard let config = connection(connectionID) else { throw DatabaseClientError("Unknown connection.") }
         if let origin = config.awaitingAuthentication {
-            let message = "\(config.name) was added by \(origin.name) and waits for its authentication: Edit… it in Library ▸ Databases and choose where the password comes from."
+            let message = "\(config.name) was added by \(origin.name) and waits for its authentication: Edit… it in the Databases tool window and choose where the password comes from."
             status[connectionID] = .failed(message)
             throw DatabaseClientError(message)
         }

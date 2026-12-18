@@ -8,7 +8,7 @@ import OrchestratorCore
 /// persisted). No agent is ever hidden: the tabs scroll sideways when they
 /// don't fit, and the selected one is scrolled into view. The project's
 /// plain terminals and runs sit in two dropdowns at the end
-/// (`SessionDropdowns`), then the treemap toggle.
+/// (`SessionDropdowns`). The Treemap toggle is the ribbon's (`ToolWindows/`).
 struct SessionTabsBar: View {
     @ObservedObject var root: RootProject
     @EnvironmentObject private var state: AppState
@@ -24,7 +24,7 @@ struct SessionTabsBar: View {
         let tabs = SessionTabs.agents(root: root, scope: state.worktreeScope)
         let shells = SessionTabs.favoriteShells(root: root)
         let runs = SessionTabs.favoriteRuns(root: root, entries: configStore.snapshot(forProjectPath: root.cwd))
-        // Liquid Glass: "+" and the treemap toggle are glass buttons, the
+        // Liquid Glass: "+" is a glass button, the
         // agent tabs and the Terminals / Runs dropdowns glass capsules, all
         // in one container so neighbouring glass blends as one material.
         GlassBarRow(spacing: AppShellTokens.paddingS) {
@@ -71,7 +71,6 @@ struct SessionTabsBar: View {
             .padding(3)
             .floatingBarCapsule()
             .fixedSize()
-            treemapButton
         }
         // The bar floats over the sheet (inset `paddingM` from the pane):
         // its ends line up with the sheet's content, not the sheet's edge.
@@ -109,22 +108,6 @@ struct SessionTabsBar: View {
         }
     }
 
-    /// The only treemap toggle while the pane shows, so ⌥⌘T is
-    /// registered exactly once.
-    private var treemapButton: some View {
-        Button {
-            state.treemapVisible.toggle()
-        } label: {
-            Image(systemName: "rectangle.3.group")
-                .scaledFont(.system(size: 12, weight: .semibold))
-                .foregroundStyle(state.treemapVisible ? AppShellTokens.selectedInk : .primary)
-                .frame(width: 18, height: 18)
-        }
-        .buttonStyle(.glass)
-        .buttonBorderShape(.circle)
-        .keyboardShortcut("t", modifiers: [.option, .command])
-        .help("Treemap (\u{2325}\u{2318}T)")
-    }
 }
 
 /// What the tab bar, the dropdowns and the "+" menu's lists show.
@@ -257,11 +240,20 @@ private struct AgentTab: View {
     @ObservedObject var root: RootProject
     let actions: ProjectSpawnActions
     @EnvironmentObject private var state: AppState
+    @EnvironmentObject private var store: TerminalStore
 
     var body: some View {
+        // A video's agent works among its project's terminals (Video tab).
+        let video = store.video(ofAgent: session)
         TabChrome(isSelected: isSelected, tint: tint, onTap: { state.selectTerminalSession(session.id) }) {
             AgentEngineLogo(session.engine.mark, size: 12)
                 .frame(width: 14)
+            if video != nil {
+                Image(systemName: "film")
+                    .scaledFont(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(AppShellTokens.secondaryInk)
+                    .accessibilityLabel("Video agent")
+            }
             SessionTabTitle(session: session, isSelected: isSelected)
             HomeworkTabSymbol(session: session)
             if session.queuedMessageCount > 0 {
@@ -288,6 +280,13 @@ private struct AgentTab: View {
         }
         .help(help)
         .contextMenu {
+            if let video, FeatureSettings.shared.isOn(.video) {
+                Button("Show in Video") {
+                    VideoStudio.shared.reveal(video, in: root.id)
+                    state.currentTab = .video
+                }
+                Divider()
+            }
             AgentSessionMenuItems(
                 session: session,
                 currentColor: worktreeKey.map { root.worktreeColor(forPath: $0) },
@@ -301,6 +300,7 @@ private struct AgentTab: View {
 
     private var help: String {
         var lines = [session.displayTitle, session.engine.label]
+        if let video = store.video(ofAgent: session) { lines.append(video.isEmpty ? "The agent of a new video" : "The agent of the video \(video)") }
         if let branch = session.worktreeBranch { lines.append(branch) }
         return lines.joined(separator: "\n")
     }

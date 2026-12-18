@@ -13,7 +13,7 @@ enum ProjectDocsWiring {
 
     /// The app's one store (`OrchestratorApp` injects it as the `@EnvironmentObject`).
     static let store = ProjectDocsStore()
-    /// The app's one Project tree store (Library ▸ Project tree), injected beside it.
+    /// The app's one Project tree store (the Project tree tool window), injected beside it.
     static let treeStore = ProjectTreeStore()
     /// The app's one recorder of knowledge base use (`<App Support>/kb-analytics.sqlite`);
     /// nil when the database cannot be opened, and then nothing is recorded.
@@ -23,7 +23,7 @@ enum ProjectDocsWiring {
     /// terminal read in its conversation (feature `homework-check`, D4 / D5). A list cleared
     /// with nudges in it stores their answers in `usage` first.
     static let reads = HomeworkReads(directory: HomeworkReads.defaultDirectory(), usage: usage)
-    /// The app's one homework check (`homework_check`, Library comments); nudges are logged
+    /// The app's one homework check (`homework_check`, comments in the Features tool window); nudges are logged
     /// in `kb-analytics.sqlite` beside the usage events.
     static let homework = HomeworkChecker(reads: reads, usage: usage)
     /// Which terminal owns a feature in which phase, for the homework check's tab symbol and menu.
@@ -34,10 +34,10 @@ enum ProjectDocsWiring {
         control = server
         self.terminals = terminals
         // An agent launch reads the cached docs folder, which the store writes whenever it
-        // learns a state. The Library refreshes a project when it is shown; a project whose
-        // Library was never opened is refreshed here: every project now, and a project after
+        // learns a state. A docs tool window refreshes a project when it is shown; a project whose
+        // docs tool windows were never opened is refreshed here: every project now, and a project after
         // each launch in it. That also starts its auto-commit, so an agent's edits are
-        // committed without the Library ever being opened.
+        // committed without a docs tool window ever being opened.
         // The same hop to main runs after the launch built its command, so the index the
         // launch carried is there to be recorded (`KnowledgeUsageObserver.launched`).
         AgentDocsFolders.onLaunch { [weak terminals] launch in

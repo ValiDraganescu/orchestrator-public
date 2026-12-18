@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Visual style for a `SidebarSection` header. The two styles
 /// correspond to the **Live** zone (top of the sidebar; expanded by
-/// default; secondary foreground) vs. the **Library** zone (bottom;
+/// default; secondary foreground) vs. the **authoring** zone (bottom;
 /// collapsed by default; tertiary foreground).
 public enum SidebarSectionStyle: Sendable {
     /// Bright header used for high-cadence runtime sections

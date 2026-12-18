@@ -1,0 +1,24 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["numpy", "pillow"]
+# ///
+"""Every stretch of audible sound, marking the ones the transcript has no words for: sound FILE [--track N] [--from S] [--to S]
+
+"NO WORDS" is a click, a breath, a beep, or speech the model missed: always look before cutting there."""
+import argparse, lib
+p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+p.add_argument("file"); p.add_argument("--track", type=int, default=0)
+p.add_argument("--from", dest="a", type=float, default=0); p.add_argument("--to", dest="b", type=float, default=1e9)
+o = p.parse_args()
+db = lib.levels(o.file, o.track); thr = lib.speech_threshold(db); ws = lib.words(o.file, o.track); runs = []
+for i, x in enumerate(db):
+    t = i * lib.HOP
+    if x > thr and o.a <= t <= o.b:
+        if runs and t - runs[-1][1] < 0.2: runs[-1][1] = t + lib.HOP
+        else: runs.append([t, t + lib.HOP])
+print(f"audible above {thr:.0f} dB")
+for s, e in runs:
+    inside = [w["word"] for w in ws if w["start"] < e and w["end"] > s]
+    peak = max(db[int(s / lib.HOP):int(e / lib.HOP) + 1])
+    print(f"{s:8.2f} - {e:7.2f}  {peak:4.0f} dB  {' '.join(inside) or 'NO WORDS'}")

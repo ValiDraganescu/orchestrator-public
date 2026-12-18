@@ -37,9 +37,10 @@ struct AlarmsView: View {
                 }
 
                 Section {
-                    LinkStatusRow(status: linkStatus.status)
+                    LinkStatusRow(status: linkStatus.status, security: linkStatus.security,
+                                  overTailnet: linkStatus.overTailnet)
                 } header: { Text("Mac") } footer: {
-                    Text("Reminders reach this iPhone straight from your Mac while both are on the same Wi-Fi: when the app is open, and when iOS lets it refresh in the background. Alarms ring with the standard alarm sound until stopped, even if the Mac is off.")
+                    Text("Reminders reach this iPhone straight from your Mac while both are on the same Wi-Fi, or anywhere with Away from home: when the app is open, and when iOS lets it refresh in the background. Alarms ring with the standard alarm sound until stopped, even if the Mac is off.")
                 }
 
                 Section {
@@ -163,15 +164,24 @@ private struct ReminderGroupRow: View {
 /// Where the link to the Mac stands.
 struct LinkStatusRow: View {
     let status: LinkStatus
+    var security: LinkSecurity? = nil
+    var overTailnet = false
 
     var body: some View {
         switch status {
         case .online(let mac):
-            Label("Connected to \(mac)", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+            VStack(alignment: .leading, spacing: 4) {
+                Label(overTailnet ? "Connected to \(mac) over Tailscale" : "Connected to \(mac)",
+                      systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                if security == .legacy {
+                    Text("Without forward secrecy: update Orchestrator on the Mac.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            }
         case .connecting:
             HStack { ProgressView(); Text("Looking for your Mac…") }
         case .offline:
-            Label("Not connected — syncs when you're on the Mac's Wi-Fi", systemImage: "wifi.slash")
+            Label("Not connected — syncs on the Mac's Wi-Fi, or anywhere with Away from Home", systemImage: "wifi.slash")
                 .foregroundStyle(.secondary)
         case .error(let message):
             Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)

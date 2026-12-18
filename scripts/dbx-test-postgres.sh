@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# A throwaway Postgres for Library ▸ Databases tests and Lab trials.
+# A throwaway Postgres for the Databases tool window tests and Lab trials.
 #
 #   scripts/dbx-test-postgres.sh start   # initdb (once) + start on $PORT
 #   scripts/dbx-test-postgres.sh stop

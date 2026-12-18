@@ -32,12 +32,19 @@ public struct LinkEnvelope: Codable, Equatable, Sendable {
 }
 
 public enum LinkStream {
-    /// `hello` (the phone's first message).
+    /// `kex` (the phone's first message, `LinkKeyExchange.swift`) then
+    /// `hello`; a phone from before `kex` starts with `hello`.
     public static let meta = "meta"
     /// `list` / `upsert` / `delete` / `get_salt` / `set_salt`, plus `event`s.
     public static let vault = "vault"
     /// `state` / `report` (phone → Mac), `apply` (Mac → phone).
     public static let alarm = "alarm"
+}
+
+/// `meta` verbs.
+public enum LinkVerb {
+    public static let kex = "kex"
+    public static let hello = "hello"
 }
 
 /// A failed request. The connection stays open.
@@ -131,16 +138,45 @@ public struct LinkHello: Codable, Equatable, Sendable {
 public struct LinkHelloResult: Codable, Equatable, Sendable {
     public var macID: String
     public var macName: String
+    /// Where the phone reaches this Mac away from its Wi-Fi: its address on
+    /// the user's tailnet, while Settings → iPhone → Away from home is on and
+    /// signed in. Absent otherwise, and from a Mac from before it.
+    public var remote: LinkRemoteEndpoint?
 
-    public init(macID: String, macName: String) {
+    public init(macID: String, macName: String, remote: LinkRemoteEndpoint? = nil) {
         self.macID = macID
         self.macName = macName
+        self.remote = remote
     }
 
     public enum CodingKeys: String, CodingKey {
         case macID = "mac_id"
         case macName = "mac_name"
+        case remote
     }
+}
+
+/// The Mac's address on the user's tailnet (Tailscale, embedded in both
+/// apps: `Sources/OrchestratorTailnet/CLAUDE.md`). The phone dials it through
+/// its own embedded node when the Mac isn't on the local network. The link's
+/// TLS-PSK and `meta/kex` run inside that tunnel unchanged.
+public struct LinkRemoteEndpoint: Codable, Equatable, Sendable {
+    /// The Mac's tailnet IPv4 (100.x.y.z), stable while its node keeps its key.
+    public var host: String
+    public var port: UInt16
+
+    public init(host: String, port: UInt16) {
+        self.host = host
+        self.port = port
+    }
+}
+
+/// `meta/event` from the Mac when its tailnet address appears, changes or
+/// goes (`remote` nil), so a connected phone learns it without reconnecting.
+public struct LinkRemoteNotice: Codable, Equatable, Sendable {
+    public var remote: LinkRemoteEndpoint?
+
+    public init(remote: LinkRemoteEndpoint?) { self.remote = remote }
 }
 
 // MARK: - vault
@@ -265,21 +301,53 @@ public struct VaultRevResult: Codable, Equatable, Sendable {
     }
 }
 
+/// A vault's generation-2 key as every device holds it: the random vault
+/// key wrapped (AES-256-GCM) by a key the master password derives with
+/// Argon2id at these parameters and the vault's salt
+/// (`VaultKeyring` in the password manager). Absent on a generation-1 vault,
+/// whose key is the Argon2 output itself. The Mac publishes it; a phone
+/// whose own key id differs adopts it at its next unlock. Builds that don't
+/// know it ignore it.
+public struct VaultKeyringInfo: Codable, Equatable, Sendable {
+    public var keyID: String
+    public var wrappedKey: String
+    public var iterations: UInt32
+    public var memory: UInt32
+    public var parallelism: UInt32
+
+    public init(keyID: String, wrappedKey: String, iterations: UInt32, memory: UInt32, parallelism: UInt32) {
+        self.keyID = keyID
+        self.wrappedKey = wrappedKey
+        self.iterations = iterations
+        self.memory = memory
+        self.parallelism = parallelism
+    }
+
+    public enum CodingKeys: String, CodingKey {
+        case keyID = "key_id"
+        case wrappedKey = "wrapped_key"
+        case iterations, memory, parallelism
+    }
+}
+
 public struct VaultSaltResult: Codable, Equatable, Sendable {
     public var salt: String
     public var rev: Int64
     /// Empty salt, but the Mac holds a vault it hasn't seeded the hub from
     /// yet (its vault is locked): the phone must wait, never create one.
     public var macVaultPending: Bool?
+    /// The vault's generation-2 key; nil for a generation-1 vault.
+    public var keyring: VaultKeyringInfo?
 
-    public init(salt: String, rev: Int64, macVaultPending: Bool? = nil) {
+    public init(salt: String, rev: Int64, macVaultPending: Bool? = nil, keyring: VaultKeyringInfo? = nil) {
         self.salt = salt
         self.rev = rev
         self.macVaultPending = macVaultPending
+        self.keyring = keyring
     }
 
     public enum CodingKeys: String, CodingKey {
-        case salt, rev
+        case salt, rev, keyring
         case macVaultPending = "mac_vault_pending"
     }
 }
@@ -305,17 +373,22 @@ public struct VaultListRequest: Codable, Equatable, Sendable {
 /// `vault/set_salt`. `base_rev` lifts the hub's rev counter to at least that
 /// value, so a vault seeded from a device that already holds revs from an
 /// earlier sync numbers every new row above them (see `VaultHubStore`).
+///
+/// `keyring` replaces the hub's published key (nil clears it: the vault is
+/// generation 1 again). The hub backs its store up before the key changes.
 public struct VaultSetSaltRequest: Codable, Equatable, Sendable {
     public var salt: String
     public var baseRev: Int64?
+    public var keyring: VaultKeyringInfo?
 
-    public init(salt: String, baseRev: Int64? = nil) {
+    public init(salt: String, baseRev: Int64? = nil, keyring: VaultKeyringInfo? = nil) {
         self.salt = salt
         self.baseRev = baseRev
+        self.keyring = keyring
     }
 
     public enum CodingKeys: String, CodingKey {
-        case salt
+        case salt, keyring
         case baseRev = "base_rev"
     }
 }

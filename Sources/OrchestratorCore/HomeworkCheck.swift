@@ -20,7 +20,7 @@ public struct HomeworkCheckCall: Sendable {
         case answer
         /// A prompt reached the agent (UserPromptSubmit): typed, dictated, queued.
         case message
-        /// The operator's comment in Library ▸ Features (`CommentDelivery`).
+        /// The operator's comment in the Features tool window (`CommentDelivery`).
         case comment
 
         /// The trigger of a hook's event: Stop → answer, UserPromptSubmit → message.

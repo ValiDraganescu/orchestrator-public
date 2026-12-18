@@ -13,6 +13,11 @@ import SwiftTerm
 /// they install.
 public final class TerminalHostView: LocalProcessTerminalView {
     public var cwdHandler: ((String) -> Void)?
+    /// Told whether a command holds the terminal (its foreground process
+    /// group isn't the shell's), checked with the cwd after each output
+    /// burst. A plain terminal's pill offers Stop while it's true.
+    public var foregroundJobHandler: ((Bool) -> Void)?
+    private var lastForegroundJob: Bool?
     /// Fired exactly once on the first PTY data burst after `startProcess`.
     /// `RunSession` uses this to transition `.starting → .running` so the
     /// sidebar status dot flips green only when the child has actually
@@ -495,10 +500,35 @@ public final class TerminalHostView: LocalProcessTerminalView {
 
     public func pollCwd() {
         let pid = process?.shellPid ?? 0
-        guard pid > 0, let newCwd = Self.cwd(of: pid) else { return }
+        guard pid > 0 else { return }
+        pollForegroundJob(shellPid: pid)
+        guard let newCwd = Self.cwd(of: pid) else { return }
         guard newCwd != lastReportedCwd else { return }
         lastReportedCwd = newCwd
         cwdHandler?(newCwd)
+    }
+
+    /// The PTY's foreground process group, or nil when it can't be read.
+    private var foregroundProcessGroup: pid_t? {
+        guard let fd = process?.childfd, fd >= 0 else { return nil }
+        let pgid = tcgetpgrp(fd)
+        return pgid > 0 ? pgid : nil
+    }
+
+    private func pollForegroundJob(shellPid: pid_t) {
+        guard let handler = foregroundJobHandler else { return }
+        let busy = foregroundProcessGroup.map { $0 != shellPid } ?? false
+        guard busy != lastForegroundJob else { return }
+        lastForegroundJob = busy
+        handler(busy)
+    }
+
+    /// Sends SIGINT to the command holding the terminal, as ⌃C would, even
+    /// when it reads the keyboard raw. No-op while the shell itself has it.
+    public func interruptForegroundJob() {
+        let shellPid = process?.shellPid ?? 0
+        guard shellPid > 0, let pgid = foregroundProcessGroup, pgid != shellPid else { return }
+        killpg(pgid, SIGINT)
     }
 
     private static func cwd(of pid: pid_t) -> String? {

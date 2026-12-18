@@ -71,6 +71,15 @@ enum NativeHost {
                 continue
             }
 
+            if event == "wallpaper_stream" {
+                // Never comes back once the stream runs (NativeHostWallpaper.swift).
+                let json = (try? JSONSerialization.jsonObject(with: messageData) as? [String: Any]) ?? [:]
+                let reason = streamWallpaper(json)
+                writeError(reason)
+                log("event=\(event) error=\(truncate(reason, 200))")
+                continue
+            }
+
             let outcome = dispatch(messageData: messageData, cachedSocket: &cachedSocket)
             let ms = Int(Date().timeIntervalSince(started) * 1000)
             switch outcome {

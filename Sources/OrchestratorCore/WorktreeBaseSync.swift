@@ -3,7 +3,9 @@ import Foundation
 /// What `Worktrees.syncBranchFromRemote` did to the branch a new worktree
 /// forks from.
 public enum BranchSync: Equatable, Sendable {
-    /// No remote to sync against (no remotes, or the remote has no such branch).
+    /// No remote to sync against: no remotes, a branch with no upstream
+    /// that the remote has never had (a local manager branch), or the
+    /// remote has no such branch.
     case noRemote
     case upToDate(remoteRef: String)
     /// The local branch moved to the remote's tip.
@@ -22,6 +24,20 @@ public enum BranchSync: Equatable, Sendable {
         switch self {
         case .noRemote, .upToDate, .fastForwarded, .localAhead: return true
         case .diverged, .blocked, .fetchFailed: return false
+        }
+    }
+
+    /// A stable name for `create_worktree`'s `base_sync`, which callers
+    /// branch on (the sentence is `base_sync_message`).
+    public var code: String {
+        switch self {
+        case .noRemote: return "no_upstream"
+        case .upToDate: return "up_to_date"
+        case .fastForwarded: return "fast_forwarded"
+        case .localAhead: return "local_ahead"
+        case .diverged: return "diverged"
+        case .blocked: return "blocked"
+        case .fetchFailed: return "fetch_failed"
         }
     }
 
@@ -98,7 +114,10 @@ extension Worktrees {
     }
 
     /// (remote, branch on that remote) for local `branch`: its upstream,
-    /// else the same name on `origin` or the only remote. Nil with no remote.
+    /// else the same name on `origin` or the only remote, when that remote
+    /// is known to have it (a remote-tracking ref exists). Nil otherwise: a
+    /// local branch nobody pushed (a manager's own branch) is forked as it
+    /// is, without a fetch that could only fail.
     static func remoteBranch(of branch: String, repoPath: String) -> (String, String)? {
         let remote = runGit(args: ["config", "--get", "branch.\(branch).remote"], cwd: repoPath).stdout
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -110,9 +129,16 @@ extension Worktrees {
         }
         let remotes = runGit(args: ["remote"], cwd: repoPath).stdout
             .split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
-        if remotes.contains("origin") { return ("origin", branch) }
-        if remotes.count == 1, let only = remotes.first { return (only, branch) }
-        return nil
+        let guess: String
+        if remotes.contains("origin") {
+            guess = "origin"
+        } else if remotes.count == 1, let only = remotes.first {
+            guess = only
+        } else {
+            return nil
+        }
+        let tracked = runGit(args: ["rev-parse", "--verify", "--quiet", "refs/remotes/\(guess)/\(branch)"], cwd: repoPath)
+        return tracked.exit == 0 ? (guess, branch) : nil
     }
 
     /// The working tree that has `branch` checked out, if any.

@@ -3,7 +3,7 @@ import OrchestratorProjectDocs
 import OrchestratorUI
 import SwiftUI
 
-/// Wraps each docs page (Features, Knowledge, Issues): the page when the project's docs are
+/// Wraps each docs page (Features, Knowledge, Project tree): the page when the project's docs are
 /// ready, else the screen that sets them up or moves a tracked `docs/` to `project-docs`.
 /// Git runs in `ProjectDocsStore`, started from `.task` and the buttons, never from `body`.
 struct ProjectDocsGate<Page: View>: View {
@@ -76,7 +76,7 @@ private struct ProjectDocsSetUpScreen: View {
     var body: some View {
         let busy = store.activity[project.id] != nil
         ProjectDocsCard(icon: "books.vertical", title: "\(page.title) needs the project's docs") {
-            Text("Features, Knowledge and Issues are files on a branch of their own, so every agent and worktree reads and writes one copy.")
+            Text("Features and Knowledge are files on a branch of their own, so every agent and worktree reads and writes one copy.")
                 .fixedSize(horizontal: false, vertical: true)
             ProjectDocsSteps(title: "Set up does this", steps: [
                 "Creates the branch \(ProjectDocs.branch) with no code on it (or uses origin/\(ProjectDocs.branch) when the remote already has one).",

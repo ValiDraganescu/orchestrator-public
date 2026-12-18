@@ -12,7 +12,17 @@
 //   ← {type:"saveRoom", key, room}
 //   ← {type:"loadSettings"}                → {type:"settings", settings}
 //   ← {type:"saveSettings", settings}
+//   ← {type:"seaStart"}                    → {type:"seaConfig", codec, w, h, fps, description}
+//                                          → {type:"seaChunk", key, ts, data} …
+//                                          → {type:"seaEnd", message}
+//   ← {type:"seaStop"}
+//   ← {type:"seaLure", x, y} | {type:"seaLure", off: true}   (a finger held up at that point of the sea's picture)
 //                                          → {type:"ready", delegate} | {type:"error", message}
+//
+// The sea (the Orchestrator's Sea Floor wallpaper, live): a native-messaging
+// port of its own to the app's host, which starts the wallpaper helper and
+// lets it write the encoded frames straight onto the port. Closing the port
+// stops the helper. The page world has no chrome.runtime, so it runs here.
 
 import { HandLandmarker, ImageSegmenter } from "../../vendor/vanish/vision_bundle.mjs";
 
@@ -28,6 +38,57 @@ const FILESET = {
 let hands = null;
 let segmenter = null;
 let lastTs = 0;
+
+const NATIVE_HOST = "com.orchestrator.assistant";
+let seaPort = null;
+
+function bytesOf(b64) {
+  if (typeof Uint8Array.fromBase64 === "function") return Uint8Array.fromBase64(b64);
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function seaStop() {
+  const p = seaPort;
+  seaPort = null;
+  if (p) { try { p.disconnect(); } catch (_e) { /* already */ } }
+}
+
+function seaStart() {
+  if (seaPort) return;
+  let port;
+  try {
+    port = chrome.runtime.connectNative(NATIVE_HOST);
+  } catch (e) {
+    post({ type: "seaEnd", message: String((e && e.message) || e) });
+    return;
+  }
+  seaPort = port;
+  port.onMessage.addListener((m) => {
+    if (seaPort !== port || !m) return;
+    if (m.error) {
+      post({ type: "seaEnd", message: m.error });
+      seaStop();
+    } else if (m.sea === "config") {
+      const d = bytesOf(m.description).buffer;
+      post({ type: "seaConfig", codec: m.codec, w: m.w, h: m.h, fps: m.fps, description: d }, [d]);
+    } else if (m.sea === "frame") {
+      const d = bytesOf(m.data).buffer;
+      post({ type: "seaChunk", key: !!m.key, ts: m.ts, data: d }, [d]);
+    }
+  });
+  port.onDisconnect.addListener(() => {
+    const err = chrome.runtime.lastError;
+    if (seaPort !== port) return;
+    seaPort = null;
+    post({ type: "seaEnd", message: (err && err.message) || "the stream ended" });
+  });
+  // (always midday under a clear sky in a call, whatever the desktop's hour and weather: hour in tenths of the
+  // sun's day, 120 midday; weather 0 clear; FlowWallpaper's hourChoices / weatherChoices)
+  port.postMessage({ event: "wallpaper_stream", width: 1280, height: 720, fps: 30, hour: 120, weather: 0 });
+}
 
 function post(msg, transfer) {
   window.parent.postMessage(msg, PARENT_ORIGIN, transfer || []);
@@ -138,6 +199,15 @@ window.addEventListener("message", async (event) => {
         post({ type: "settings", settings: got.vanishSettings || {} });
         break;
       }
+      case "seaStart":
+        seaStart();
+        break;
+      case "seaStop":
+        seaStop();
+        break;
+      case "seaLure":
+        if (seaPort) seaPort.postMessage(msg.off ? { event: "wallpaper_lure", off: true } : { event: "wallpaper_lure", x: msg.x, y: msg.y });
+        break;
       case "saveSettings":
         await chrome.storage.local.set({ vanishSettings: msg.settings || {} });
         break;

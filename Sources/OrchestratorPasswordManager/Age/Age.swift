@@ -3,14 +3,19 @@ import Foundation
 
 /// age v1 (https://age-encryption.org/v1), written here on CryptoKit +
 /// CryptoSwift's scrypt so files interoperate with `age` / `rage`:
-/// X25519 recipients, passphrase (scrypt) recipients, the ASCII armor, and
-/// the 64 KiB ChaCha20-Poly1305 STREAM payload. Encrypting and decrypting
-/// stream from an `AgeInput` to an `AgeOutput`, so file size is unbounded.
+/// X25519 recipients, age 1.3's post-quantum `mlkem768x25519` recipients
+/// (`AgePostQuantum.swift`), passphrase (scrypt) recipients, the ASCII
+/// armor, and the 64 KiB ChaCha20-Poly1305 STREAM payload. Encrypting and
+/// decrypting stream from an `AgeInput` to an `AgeOutput`, so file size is
+/// unbounded.
 /// SSH recipients and plugins aren't supported; their stanzas are skipped
 /// on decrypt like any unknown one.
 public enum Age {
     public enum Recipient {
         case x25519(Curve25519.KeyAgreement.PublicKey)
+        /// `age1pq1…`: ML-KEM-768 + X25519 (X-Wing). Can't be mixed with
+        /// classic (X25519) recipients, as age refuses too.
+        case mlkem768x25519(XWingMLKEM768X25519.PublicKey)
         /// A passphrase; must be the only recipient. `logN` is scrypt's
         /// work factor (age's default 18: about a second).
         case passphrase(String, logN: Int = 18)
@@ -18,6 +23,8 @@ public enum Age {
 
     public enum Identity {
         case x25519(Curve25519.KeyAgreement.PrivateKey)
+        /// `AGE-SECRET-KEY-PQ-1…`
+        case mlkem768x25519(XWingMLKEM768X25519.PrivateKey)
         /// Refuses files whose work factor is above `maxLogN` (age's cap).
         case passphrase(String, maxLogN: Int = 22)
     }
@@ -28,6 +35,7 @@ public enum Age {
         case noMatchingKey
         case wrongPassphrase
         case passphraseMustBeAlone
+        case postQuantumMixedWithClassic
         case workFactorTooHigh(Int)
         case headerMACMismatch
         case payloadCorrupted
@@ -41,6 +49,8 @@ public enum Age {
             case .noMatchingKey: return "None of the chosen keys can open this file."
             case .wrongPassphrase: return "Wrong passphrase."
             case .passphraseMustBeAlone: return "A passphrase can't be combined with other recipients."
+            case .postQuantumMixedWithClassic:
+                return "Post-quantum keys (age1pq1\u{2026}) can't be combined with classic keys (age1\u{2026}): the file would be open to quantum computers."
             case .workFactorTooHigh(let n): return "The file's passphrase work factor (2^\(n)) is too high."
             case .headerMACMismatch: return "The age header failed its integrity check."
             case .payloadCorrupted: return "The file's contents failed their integrity check (corrupted or tampered with)."
@@ -56,6 +66,8 @@ public enum Age {
         public var isPassphrase: Bool
         /// Number of X25519 recipients.
         public var x25519Count: Int
+        /// Number of post-quantum (`mlkem768x25519`) recipients.
+        public var postQuantumCount: Int = 0
         public var isArmored: Bool
     }
 
@@ -73,6 +85,8 @@ public enum Age {
         if recipients.count > 1, recipients.contains(where: { if case .passphrase = $0 { return true }; return false }) {
             throw AgeError.passphraseMustBeAlone
         }
+        let postQuantum = recipients.filter { if case .mlkem768x25519 = $0 { return true }; return false }.count
+        if postQuantum > 0, postQuantum < recipients.count { throw AgeError.postQuantumMixedWithClassic }
         if armor {
             var armored = try ArmorWriter(output: output)
             try encryptBinary(from: input, to: &armored, recipients: recipients)
@@ -129,6 +143,8 @@ public enum Age {
             let wrapKey = hkdf(shared, salt: share + publicKey.rawRepresentation, info: "age-encryption.org/v1/X25519")
             let body = try sealZeroNonce(fileKey, key: wrapKey)
             return Stanza(type: "X25519", args: [rawBase64(share)], body: body)
+        case .mlkem768x25519(let publicKey):
+            return try wrapPostQuantum(fileKey: fileKey, for: publicKey)
         case .passphrase(let passphrase, let logN):
             let salt = randomBytes(16)
             let key = try scrypt(passphrase, salt: salt, logN: logN)
@@ -193,6 +209,7 @@ public enum Age {
         return HeaderInfo(
             isPassphrase: parsed.stanzas.contains { $0.type == "scrypt" },
             x25519Count: parsed.stanzas.filter { $0.type == "X25519" }.count,
+            postQuantumCount: parsed.stanzas.filter { $0.type == pqStanzaType }.count,
             isArmored: armored)
     }
 
@@ -214,6 +231,8 @@ public enum Age {
                     if let fileKey = try? openZeroNonce(stanza.body, key: wrapKey), fileKey.count == 16 {
                         return fileKey
                     }
+                case (.mlkem768x25519(let privateKey), pqStanzaType):
+                    if let fileKey = try unwrapPostQuantum(stanza, with: privateKey) { return fileKey }
                 case (.passphrase(let passphrase, let maxLogN), "scrypt"):
                     sawPassphrase = true
                     guard stanza.args.count == 2, let salt = decodeRawBase64(stanza.args[0]), salt.count == 16,

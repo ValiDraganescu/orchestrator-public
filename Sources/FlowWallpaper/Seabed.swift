@@ -40,6 +40,7 @@ struct SbScene {
     float4 storm;             // the time (s); how much the waves are breaking (0 ... 1); how much light the sky gives when no lightning adds to it; a stroke of lightning's own light
     float4 swell;             // how high each of the swell's four waves runs in this wind (m)
     float4 cloud;             // how much of the sun's or the moon's own light the cloud lets through (1 clear ... 0 under rain cloud)
+    float4 parted[12];        // the sea horses nearest the eye: each one's middle, and how wide the kelp gives way before it (0: no more of them)
 };
 // The light that comes from one place and so throws shadows and caustics: the sun's or the moon's, and for an instant
 // a stroke of lightning's. (Under cloud there is next to none: the patterns on the floor show when it flashes.)
@@ -1023,6 +1024,26 @@ vertex SbRockOut sbPlantVertex(uint vid [[vertex_id]], uint which [[instance_id]
             p.y = top - 0.04 * over + 0.02 * sin(t * 1.3 + p.x * 3.0 + p.z * 2.0);
         }
     }
+    if (kind == 7) {
+        // A sea horse among the kelp is not to be hidden by it (Sources/SeaHorses.swift): what of the kelp lies before
+        // one, as the eye sees it, is moved back along the eye's own line of sight to just behind it. So it is seen
+        // exactly where it was, but the sea horse is before it.
+        float3 eye = float3(0.0, S.extEye.w, 0.0);
+        for (int i = 0; i < 12; i++) {
+            float4 h = S.parted[i];
+            if (h.w <= 0.0) break;
+            float far = length(h.xyz - eye);
+            float3 v = (h.xyz - eye) / far, a = normalize(cross(float3(0.0, 1.0, 0.0), v)), b = cross(v, a);
+            float3 d = p - h.xyz;
+            float before = -dot(d, v);
+            if (before < 0.03 || before > 1.2) continue;
+            float e = length(float2(dot(d, a) / (0.60 * h.w), dot(d, b) / (0.82 * h.w)));
+            float back = smoothstep(1.0, 0.72, e) * (1.0 - smoothstep(0.8, 1.2, before));
+            if (back <= 0.0) continue;
+            float reach = dot(p - eye, v);
+            p = eye + (p - eye) * mix(1.0, (far + 0.10 + 0.25 * h.w) / reach, back);
+        }
+    }
     SbRockOut o;
     o.pos = sbProject(p, U.aspect, S.extEye.w);
     o.world = p;
@@ -1143,16 +1164,132 @@ fragment float4 sbPlantFragment(SbRockOut in [[stage_in]],
     return sbFinish(col, d, t, screen, shafts, breakers, S);
 }
 
+// A fish bent into its turn: the head leads, and from three tenths of the way back the body lies along an arc of a
+// circle, till the tail's heading is `bend` behind the head's (a barracuda: up to a right angle). `q`: a point of
+// the straight fish, `s` how far back from the nose it is. Returns it on the bent fish; `turn`: how far the body's
+// line has come round there.
+static float3 sbFishArc(float3 q, float s, float bend, thread float &turn) {
+    float back = max(s - 0.3, 0.0);
+    turn = bend * back / 0.7;
+    if (back <= 0.0 || abs(bend) < 0.002) { q.z += bend * back * back / 1.4; return q; }
+    float r = 0.7 / bend, sn = sin(turn), cs = cos(turn);
+    // (the middle line: back along the arc; the point: as far off it as it was, square to it)
+    return float3(q.x + back - r * sn + q.z * sn, q.y, r * (1.0 - cs) + q.z * cs);
+}
+
+// A crab (Assets/make_crab.py, Sources/Crabs.swift), one shell's width to the unit. Its legs step: each foot stays
+// where it is on the ground while the body goes on over it (so it moves back against the way the crab walks: way,
+// an angle from straight ahead), then is lifted and carried forward; neighbouring legs, and the two sides, in turn.
+// beat: where in the step; amp: how much it is walking. Feeding (feed), one claw then the other goes down to the
+// ground before it and up to the mouth. A limb moves most at its tip (tangent x) and not at all at its root.
+static float3 sbCrabMove(float3 q, float4 tg, float part, float beat, float way, float amp, float feed, float time, float seed) {
+    float s = tg.x, limb = tg.w;
+    if (part > 0.5 && part < 1.5) {
+        float k = fmod(limb, 4.0), right = limb > 3.5 ? 1.0 : 0.0;
+        float ph = beat + 3.14159 * fmod(k + right, 2.0) + 0.45 * k;
+        ph -= 6.28318 * floor(ph / 6.28318);
+        float on = ph / 3.14159;                       // under 1: on the ground; then in the air
+        float along = on < 1.0 ? 0.5 - on : smoothstep(0.0, 1.0, on - 1.0) - 0.5;
+        float lift = on < 1.0 ? 0.0 : sin((on - 1.0) * 3.14159);
+        float w = s * s * (3.0 - 2.0 * s);
+        q += w * amp * float3(cos(way) * 0.30 * along, 0.13 * lift, sin(way) * 0.30 * along);
+    } else if (part > 1.5 && part < 2.5) {
+        float side = limb < 8.5 ? 1.0 : -1.0;
+        float ph = time * 2.6 + seed * 40.0 + (side > 0.0 ? 0.0 : 3.14159);
+        float up = smoothstep(0.0, 1.0, 0.5 - 0.5 * cos(ph));           // 0 at the ground ... 1 at the mouth
+        float w = smoothstep(0.10, 1.0, s);
+        q += feed * w * mix(float3(0.03, -0.16, 0.02 * side), float3(-0.34, 0.01, -0.13 * side), up);
+        q.y += (1.0 - feed) * w * 0.012 * sin(time * 1.3 + seed * 30.0 + side);
+    }
+    return q;
+}
+
+// A turn about an axis: w's direction the axis, its length the angle.
+static float3 sbSpin(float3 v, float3 w) {
+    float a = length(w);
+    if (a < 1e-6) return v;
+    float3 k = w / a;
+    return v * cos(a) + cross(k, v) * sin(a) + k * dot(k, v) * (1.0 - cos(a));
+}
+// A sea horse's tail (Assets/make_seahorse.py: it hangs straight in the model, leaning back a little). Free, it is
+// curled up forwards in a spiral, tighter towards its tip (curl: how tightly). Holding on (grip, 0 ... 1) it reaches
+// forward and to its right side, and winds round what it holds: a turn about the upright, hold in radius, sinking a
+// little as it goes. The middle line is walked from the root in twenty steps, turning as it goes. Returns where the
+// middle line is at u (0 the root ... 1 the tip), from the root; d: the way the tail runs there; n: its belly side.
+// (Sources/SeaHorses.swift walks the same line to know where the stipe must pass: the same numbers there.)
+static float3 sbHorseTail(float u, float grip, float curl, float hold, thread float3 &d, thread float3 &n) {
+    const float lean = 0.24, len = 0.72, reach = 0.40;
+    d = float3(-sin(lean), -cos(lean), 0.0);
+    n = float3(cos(lean), -sin(lean), 0.0);
+    float3 p = float3(0.0);
+    float du = u / 20.0;
+    for (int i = 0; i < 20; i++) {
+        float um = (float(i) + 0.5) * du;
+        float3 free = float3(0.0, 0.0, curl * 21.8 * pow(max(um - 0.25, 0.0), 0.6));
+        float3 held = um < reach ? float3(0.5701, -0.1395, 0.8096) * (1.5548 / reach) : float3(0.0, 0.9781 * len / hold, 0.0);
+        float3 w = mix(free, held, grip) * (0.5 * du);
+        d = sbSpin(d, w); n = sbSpin(n, w);
+        p += d * (len * du);
+        d = sbSpin(d, w); n = sbSpin(n, w);
+    }
+    return p;
+}
+// A sea horse (Assets/make_seahorse.py, Sources/SeaHorses.swift), its height to the unit. Its tail curls or holds
+// on (sbHorseTail); the fan on its back flutters, a wave running up it (beat: where in it; amp: how hard), and its
+// breast fins with it. across: which of a fin's rays.
+static float3 sbHorseMove(float3 q, thread float3 &nrm, float4 tg, float part, float across, float beat, float amp, float grip, float hold, float time, float seed) {
+    if (part < 0.5 && tg.w > 0.5) {
+        float3 d, n;
+        float curl = (1.0 - 0.22 * amp) * (1.0 + 0.05 * sin(time * 0.8 + seed * 30.0));
+        float3 mid = sbHorseTail(tg.x, grip, curl, max(hold, 0.03), d, n);
+        float3 b = cross(d, n);
+        float3 off = float3(q.x + 0.050, 0.0, q.z);
+        q = float3(-0.050, 0.400, 0.0) + mid + n * off.x + b * off.z;
+        nrm = n * nrm.x - d * nrm.y + b * nrm.z;
+    } else if (part > 1.5 && part < 2.5) {
+        q.z += tg.w * (0.30 + 0.70 * amp) * 0.030 * sin(beat - 11.0 * across);
+    } else if (part > 4.5 && part < 5.5) {
+        float ph = beat * 1.0 + 4.0 * across + (q.z > 0.0 ? 0.0 : 2.1);
+        q += float3(0.35 * sin(ph + 1.0), 0.0, sign(q.z) * 0.6 * sin(ph)) * tg.w * (0.30 + 0.70 * amp) * 0.022;
+    }
+    return q;
+}
+
 // The fish as the sun sees them, for their shadows.
 vertex float4 sbFishShadowVertex(uint vid [[vertex_id]], uint which [[instance_id]], constant SbScene &S [[buffer(1)]],
                                  constant SbRockVertex *mesh [[buffer(2)]], constant SbRock *all [[buffer(3)]]) {
     constant SbRock &R = all[which];
     float3 at = float3(mesh[vid].pos);
-    float back = max(mesh[vid].tangent[0] - 0.3, 0.0);
-    at.z += R.r2.w * back * back / 1.4;                 // (bent as it turns: sbFishVertex)
+    float turn;
+    float4 tg = float4(mesh[vid].tangent);
+    if (tg.z > 87.5) {                                          // (a sea horse: its tail as it is curled or wound)
+        float3 unused = float3(0.0, 1.0, 0.0);
+        at = sbHorseMove(at, unused, tg, tg.z - 88.0, 0.0, R.r0.w, fract(R.r1.w) * 2.0, fract(R.r2.w) / 0.99, floor(R.r2.w) / 1000.0, 0.0, 0.0);
+    } else if (tg.z > 79.5) {                                   // (a crab: its legs as they step)
+        at = sbCrabMove(at, tg, tg.z - 80.0, R.r0.w, R.r2.w, fract(R.r1.w) * 2.0, fmod(floor(R.r1.w), 10.0) / 9.0, 0.0, 0.0);
+    } else at = sbFishArc(at, tg.x, R.r2.w, turn);              // (bent as it turns: sbFishVertex)
     float3 p = sbTurn(at * R.place.w, R) + R.place.xyz;
     float3 q = sbShoalPlace(p, S.sunDepth.xyz);
     return float4(q.x * 2.0 - 1.0, 1.0 - q.y * 2.0, q.z, 1.0);
+}
+
+// How a fish breathes: it opens its mouth to take water in, shuts it and lifts its gill covers to let the water out
+// behind them, over and over; harder the harder it swims. For a kind of fish: how far back its jaw is hinged, how far
+// the jaw drops (both in body lengths), how fast it breathes (radians a second), how far a gill cover lifts.
+static float4 sbFishHead(float kind) {
+    if (kind < 0.5) return float4(0.055, 0.020, 12.0, 0.009);              // a neon tetra
+    if (kind > 8.5) return float4(0.140, 0.012, 4.2, 0.008);               // the barracuda: a long jaw
+    if (kind > 1.5 && kind < 2.5) return float4(0.050, 0.018, 8.0, 0.011);  // a clownfish
+    return float4(0.045, 0.014, 6.5, 0.010);                               // tangs, angelfish, the butterflyfish: a small mouth
+}
+// How far back the hind edge of the gill cover is, at this height round the body.
+static float sbGillEdge(float kind, float h) {
+    return kind < 0.5 ? 0.215 - 0.035 * h * h : (kind > 8.5 ? 0.262 - 0.014 * h * h : 0.235 - 0.050 * h * h);
+}
+// How much of a gill cover there is at this height: it ends below the back and under the throat; on a deep fish it
+// is only the middle of the side.
+static float sbGillSide(float kind, float h) {
+    return kind > 0.5 && kind < 8.5 ? smoothstep(0.40, 0.15, h) * smoothstep(-0.70, -0.40, h) : smoothstep(0.55, 0.25, h) * smoothstep(-0.85, -0.55, h);
 }
 
 // The fish (Assets/make_fish.py, Sources/Fish.swift): neon tetras, each a body length across. A wave runs down the
@@ -1172,7 +1309,16 @@ vertex SbRockOut sbFishVertex(uint vid [[vertex_id]], uint which [[instance_id]]
     float beat = R.r0.w, bend = R.r2.w, amp = fract(R.r1.w) * 2.0, seed = floor(R.r1.w) / 1000.0;
     float row = 0.0;
     if (reef) { seed = floor(R.r1.w / 10.0) / 100.0; row = fmod(floor(R.r1.w), 10.0) / 9.0; }
-    if (kind > 7.5) {                                  // fishing tackle (Assets/make_tackle.py): nothing of a fish's moves it
+    bool crab = kind > 9.5 && kind < 10.5, horse = kind > 10.5;
+    if (horse) {                                       // a sea horse (sbHorseMove): its tail and its fins, nothing of a fish's
+        q = sbHorseMove(q, nrm, tg, part, float2(v.uv).y, beat, amp, fract(bend) / 0.99, floor(bend) / 1000.0, U.time, seed);
+        amp = 0.0; bend = 0.0; flex = 0.0;
+    }
+    if (crab) {                                        // a crab walks and feeds (sbCrabMove): nothing of a fish's moves it
+        q = sbCrabMove(q, tg, part, beat, bend, amp, row, U.time, seed);
+        amp = 0.0; bend = 0.0; flex = 0.0;
+    }
+    if (kind > 7.5 && kind < 8.5) {                    // fishing tackle (Assets/make_tackle.py): nothing of a fish's moves it
         amp = 0.0; bend = 0.0;
         if (part > 2.5 && part < 3.5) {                // but the worm wriggles, its free end most
             q.z += 0.11 * s * sin(beat - 7.0 * s);
@@ -1186,14 +1332,18 @@ vertex SbRockOut sbFishVertex(uint vid [[vertex_id]], uint which [[instance_id]]
     // heading is `bend` behind the head's.
     float back = max(s - 0.3, 0.0);
     float slope = (reef ? amp * (0.130 * pow(s, 1.6) * sin(wave) - 4.6 * reach * cos(wave))
-                        : amp * (0.220 * pow(s, 1.2) * sin(wave) - 6.3 * reach * cos(wave))) + bend * back / 0.7;
-    q.z += amp * reach * sin(wave) + bend * back * back / 1.4;
+                        : amp * (0.220 * pow(s, 1.2) * sin(wave) - 6.3 * reach * cos(wave)));
+    q.z += amp * reach * sin(wave);
     if (part > 0.5 && part < 1.5) q.z += flex * amp * 0.022 * sin(wave - 1.3);            // the tail fin's edge trails behind its root
     if (reef && part > 1.5 && part < 3.5) q.z += flex * (0.25 + amp) * 0.010 * sin(wave - 0.9 + 9.0 * float(v.uv.y));      // a ripple down the back and anal fins
     if (part > 4.5 && part < 5.5) {
         if (!reef) {                                                                      // a tetra's breast fins scull all the time
             float scull = sin(U.time * 9.0 + seed * 40.0 + (q.z > 0.0 ? 0.0 : 1.9));
             q += float3(0.0, 0.25, sign(q.z)) * flex * 0.028 * scull;
+        } else if (kind == 9.0) {
+            // the barracuda swims with its body and tail: its breast fins only trim, held near its sides
+            float ph = beat - 0.8 * flex;
+            q += float3(0.0, 0.012 * sin(ph), sign(q.z) * (0.012 + 0.030 * row)) * flex;
         } else if (kind == 1.0 || kind == 3.0 || kind == 4.0) {
             // a tang flies with them: both together, up and down, the tips trailing the roots, opening from its sides as they come down
             float ph = beat - 1.1 * flex, wide = 0.020 + 0.085 * row;
@@ -1204,8 +1354,30 @@ vertex SbRockOut sbFishVertex(uint vid [[vertex_id]], uint which [[instance_id]]
             q += float3(sin(ph) * wide, 0.25 * sin(ph) * wide, sign(q.z) * (0.030 + 0.050 * row) * (0.55 + 0.45 * cos(ph))) * flex;
         }
     }
-    float m = -slope;                                  // the body's line here, turned from straight ahead
+    // breathing (sbFishHead): the lower jaw drops about its hinge, then the gill covers lift as it shuts
+    float mouth = 0.0, gill = 0.0;
+    if (!(kind > 7.5 && kind < 8.5) && !crab && !horse) {
+        float4 head = sbFishHead(kind);
+        float breath = U.time * head.z * (0.85 + 0.30 * fract(seed * 13.7)) + seed * 40.0;
+        float hard = 0.45 + 0.55 * clamp(amp * 0.7, 0.0, 1.0);
+        mouth = hard * (0.5 + 0.5 * sin(breath));
+        gill = hard * (0.5 + 0.5 * sin(breath - 2.2));
+        float gape = head.y;
+        // (the barracuda holds its jaws a little apart, and throws them wide as it strikes)
+        if (kind > 8.5) { float strike = smoothstep(1.0, 1.6, amp); mouth = max(0.35 + 0.65 * mouth, strike); gape += 0.040 * strike; }
+        if (part < 0.5) {
+            float lower = tg.y < -0.01 ? 1.0 : (tg.y < 0.01 ? 0.5 : 0.0);
+            if (s < head.x) q.y -= gape * mouth * lower * (1.0 - s / head.x);
+            float u = s - sbGillEdge(kind, tg.y);
+            float cover = u < 0.0005 ? smoothstep(-0.085, 0.0, u) : 0.0;
+            q.z += sign(q.z) * head.w * gill * cover * sbGillSide(kind, tg.y);
+        }
+    }
+    float m = -slope;                                  // the body's line here, turned from straight ahead by its beat
     nrm = normalize(float3(nrm.x - m * nrm.z, nrm.y, nrm.z + m * nrm.x));
+    float turn;                                        // and by its turn (sbFishArc)
+    q = sbFishArc(q, s, bend, turn);
+    nrm = float3(nrm.x * cos(turn) + nrm.z * sin(turn), nrm.y, nrm.z * cos(turn) - nrm.x * sin(turn));
     float3 p = sbTurn(q * R.place.w, R) + R.place.xyz;
     SbRockOut o;
     o.pos = sbProject(p, U.aspect, S.extEye.w);
@@ -1214,7 +1386,7 @@ vertex SbRockOut sbFishVertex(uint vid [[vertex_id]], uint which [[instance_id]]
     o.tangent = tg;
     o.uv = float2(v.uv);
     o.local = float3(v.pos);
-    o.growth = float3(seed, amp, 0.0);
+    o.growth = float3(seed, amp, floor(clamp(mouth, 0.0, 1.0) * 99.0) + clamp(gill, 0.0, 1.0) * 0.99);
     return o;
 }
 
@@ -1343,6 +1515,95 @@ static float3 sbReefPaint(int kind, float part, float2 q, float h, float2 uv, th
             alpha = 0.7;
         }
         iris = float3(0.06, 0.06, 0.12);
+    } else if (kind == 9) {
+        // great barracuda: silver, blue-grey along the back; dark bars leaning forward down the upper flank, a few black
+        // blotches low on the hind flank; dark fins, the tail's tips pale
+        float3 silver = mix(float3(0.50, 0.56, 0.60), float3(0.88, 0.90, 0.90), under), dark = float3(0.06, 0.09, 0.11);
+        c = silver;
+        if (body) {
+            c = mix(c, float3(0.13, 0.21, 0.25), smoothstep(0.05, 0.85, h));
+            float bar = 1.0 - smoothstep(0.10, 0.22, abs(fract((sx + 0.55 * abs(y - 0.004)) * 21.0) - 0.5));
+            c = mix(c, dark, 0.55 * bar * smoothstep(-0.014, 0.004, y) * smoothstep(0.24, 0.30, sx) * (1.0 - smoothstep(0.80, 0.86, sx)));
+            float cell = floor(sx * 9.0), r1 = fract(sin(cell * 12.9898) * 43758.5453), r2 = fract(sin(cell * 78.233) * 24634.6345);
+            float2 at = float2((cell + 0.3 + 0.4 * r2) / 9.0, -0.022 - 0.022 * r1);
+            float blot = step(0.45, r1) * smoothstep(0.44, 0.50, sx) * smoothstep(1.0, 0.6, length((float2(sx, y) - at) / float2(0.017, 0.010)));
+            c = mix(c, black, 0.85 * blot);
+            c *= 1.0 - 0.28 * (1.0 - smoothstep(0.0, 0.005, abs(sx - 0.262 + 4.0 * y * y)));                                  // the gill cover's edge
+            c = mix(c, black, 0.75 * (1.0 - smoothstep(0.0010, 0.0022, abs(y + 0.011 + 0.035 * sx))) * (1.0 - smoothstep(0.13, 0.15, sx)));      // the mouth: a long line back under the eye
+        } else if (tail) {
+            c = mix(dark, float3(0.72, 0.76, 0.74), smoothstep(0.78, 0.98, uv.x) * smoothstep(0.55, 0.90, across));
+        } else if (breast) {
+            c = mix(silver, dark, 0.45); alpha = 0.75;
+        } else {
+            c = mix(dark, float3(0.66, 0.70, 0.68), 0.7 * smoothstep(0.82, 1.0, uv.x));
+        }
+        iris = float3(0.70, 0.66, 0.40);
+    } else if (kind == 10) {
+        // a crab (Assets/make_crab.py; uv on its shell: where on it, seen from above): a red-brown shell with pale
+        // spots, paler underneath and round its rim; banded legs with dark feet; the claws' fingers pale, their tips dark
+        float3 shell = float3(0.50, 0.11, 0.045), pale = float3(0.86, 0.66, 0.46), dark = float3(0.10, 0.035, 0.03);
+        if (part < 0.5) {
+            float2 g = float2(uv.x + 0.37 * uv.y, uv.y - 0.37 * uv.x) * 10.0, cell = floor(g);
+            float chance = fract(sin(dot(cell, float2(12.9898, 78.233))) * 43758.5453), other = fract(chance * 37.7), third = fract(chance * 91.3);
+            float wide = 0.10 + 0.20 * third;
+            float spot = smoothstep(wide, 0.5 * wide, length(fract(g) - 0.5 - 0.5 * (float2(chance, other) - 0.5))) * step(0.55, chance);
+            c = mix(shell, pale, 0.60 * spot * smoothstep(0.0, 0.4, h));
+            c = mix(c, shell * 0.55, 0.5 * smoothstep(0.10, 0.30, -uv.x) * smoothstep(0.0, 0.4, h));      // darker behind
+            c = mix(c, pale, 0.45 * smoothstep(0.35, 0.0, abs(h)) + 0.75 * smoothstep(-0.1, -0.6, h));
+        } else if (part < 1.5) {
+            c = mix(shell * 1.25, pale, 0.55 * smoothstep(0.6, 0.9, 0.5 + 0.5 * sin(uv.x * 30.0)));
+            c = mix(c, dark, smoothstep(0.88, 0.97, uv.x));
+        } else if (part < 2.5) {
+            c = mix(shell * 1.35, pale * 1.05, smoothstep(0.74, 0.86, uv.x));
+            c = mix(c, dark, smoothstep(0.955, 0.99, uv.x));
+        } else if (part < 3.5) { c = shell * 0.8; }
+        else { c = float3(0.006); wet = 2.4; return c; }
+        wet = 1.1;
+        return c;
+    } else if (kind == 11) {
+        // a sea horse (Assets/make_seahorse.py; uv on its body: how far along it from the tail's tip to the snout's, and
+        // where round it; h: how far its bony rings and ridges stand out). Hot pink, paler between the rings, the
+        // rings and ridges red, the back's thorns orange; the belly's keel pale blue; the neck's crest yellow to green;
+        // the head orange-red, the snout green at its root, yellow, orange at the mouth; the tail banded green, yellow
+        // and orange to its tip; dark red spots all over. Its eye a black pupil in a ring of gold.
+        if (part > 6.5) {
+            float r = uv.x;
+            c = r < 0.38 ? float3(0.004) : mix(float3(1.0, 0.70, 0.08), float3(0.42, 0.03, 0.02), smoothstep(0.52, 0.86, r));
+            wet = 2.4;
+            return c;
+        }
+        if (part > 0.5) {
+            float ray = 0.5 + 0.5 * sin(uv.y * (part < 2.5 ? 165.0 : 75.0));
+            c = mix(float3(0.42, 0.04, 0.20), float3(0.98, 0.36, 0.46), 0.65 * ray);
+            alpha = mix(0.34, 0.74, smoothstep(0.4, 0.9, ray)) * (1.0 - 0.35 * uv.x);
+            wet = 0.4;
+            return c;
+        }
+        float a = uv.x, round = uv.y, top = 0.5 - 0.5 * cos(6.28318 * round);         // top: 0 on the belly's keel ... 1 along the back
+        float3 pink = float3(0.95, 0.13, 0.33), pale = float3(1.0, 0.66, 0.76), red = float3(0.78, 0.025, 0.03), orange = float3(1.0, 0.34, 0.03);
+        float3 yellow = float3(1.0, 0.80, 0.10), green = float3(0.36, 0.84, 0.12), sky = float3(0.45, 0.90, 1.0), teal = float3(0.10, 0.56, 0.48);
+        float tailward = 1.0 - smoothstep(0.26, 0.42, a), head = smoothstep(0.765, 0.80, a), snout = smoothstep(0.885, 0.91, a);
+        float3 tailc = mix(mix(float3(0.40, 0.08, 0.04), green * 0.85, smoothstep(0.015, 0.10, a)), mix(yellow, orange, smoothstep(0.17, 0.27, a)), smoothstep(0.09, 0.17, a));
+        tailc = mix(tailc, tailc * 0.62 + 0.38 * sky, 0.5 + 0.5 * sin(a * 250.0));                   // banded
+        c = mix(pink, tailc, tailward);
+        float neck = smoothstep(0.60, 0.70, a) * (1.0 - smoothstep(0.79, 0.84, a));
+        c = mix(c, mix(yellow, green, smoothstep(0.45, 0.95, top)), neck * smoothstep(0.30, 0.75, top));
+        float3 headc = mix(float3(0.96, 0.17, 0.03), orange, 0.6 * top);
+        headc = mix(headc, mix(mix(teal, green, smoothstep(0.90, 0.925, a)), mix(yellow, orange, smoothstep(0.965, 1.0, a)), smoothstep(0.92, 0.955, a)), snout);
+        c = mix(c, headc, head);
+        float keel = smoothstep(0.22, 0.0, top) * smoothstep(0.16, 0.30, a) * (1.0 - smoothstep(0.60, 0.72, a));
+        c = mix(c, sky, 0.70 * keel);
+        float flank = smoothstep(0.12, 0.40, top) * (1.0 - smoothstep(0.78, 0.96, top));
+        c = mix(c, pale, 0.28 * (1.0 - smoothstep(0.0, 0.32, h)) * flank * (1.0 - head) * (1.0 - 0.5 * tailward));
+        c = mix(c, mix(red, orange, 0.55 * top * (1.0 - tailward)), 0.78 * smoothstep(0.28, 0.72, h) * (1.0 - snout));
+        c = mix(c, float3(0.96, 0.11, 0.02), 0.6 * smoothstep(0.82, 1.0, top) * (1.0 - neck) * (1.0 - head) * (1.0 - tailward));
+        float2 g = float2(a * 95.0, round * 22.0), cell = floor(g);
+        float chance = fract(sin(dot(cell, float2(12.9898, 78.233))) * 43758.5453), other = fract(chance * 37.7);
+        float spot = smoothstep(0.30, 0.12, length(fract(g) - 0.5 - 0.4 * (float2(chance, other) - 0.5))) * step(0.60, chance);
+        c = mix(c, float3(0.33, 0.01, 0.02), 0.8 * spot * (1.0 - snout) * (1.0 - 0.7 * tailward));
+        if (a > 0.999) c = float3(0.05, 0.01, 0.01);                                                 // the mouth
+        wet = 0.9;
+        return c;
     } else if (kind == 8) {
         // fishing tackle: a bobber red above and white below; the line; a steel hook; a worm; a lead shot
         if (part > 5.5) { c = mix(white, float3(0.85, 0.04, 0.03), smoothstep(0.02, 0.06, y)); wet = 1.6; }
@@ -1383,7 +1644,7 @@ static float3 sbReefPaint(int kind, float part, float2 q, float h, float2 uv, th
     if (body) {
         // scales, in rows each half a scale on from the last, each a little dark at its hind edge; a tang's are too
         // small to see (its skin is like velvet). Where they are too small on the screen they are left smooth.
-        float fine = kind == 2 ? 120.0 : 90.0, deep = kind == 1 || kind == 3 || kind == 4 ? 0.0 : (kind == 2 ? 0.5 : 1.0);
+        float fine = kind == 2 ? 120.0 : (kind == 9 ? 150.0 : 90.0), deep = kind == 1 || kind == 3 || kind == 4 ? 0.0 : (kind == 2 ? 0.5 : 1.0);
         float row = floor(y * fine);
         float2 cell = float2(sx * fine + 0.5 * row, y * fine), in_ = fract(cell) - 0.5;
         float glint = fract(sin(dot(floor(cell), float2(12.9898, 78.233))) * 43758.5453);
@@ -1429,7 +1690,9 @@ fragment float4 sbFishFragment(SbRockOut in [[stage_in]],
     float3 albedo;
     if (kind > 0.5) {
         albedo = sbReefPaint(int(kind), part, q.xy, h, in.uv, alpha, wet);
-        mirror = eye ? (in.uv.x < 0.5 ? 0.0 : 0.4) : 0.06;
+        // (each sea horse in colours of its own: the first as it was painted, the others turned a little way round the colour wheel, either way)
+        if (kind > 10.5 && !eye && seed > 0.005) albedo = max(sbSpin(albedo, float3(0.57735) * 0.9 * (fract(seed * 7.3) - 0.5)), float3(0.0));
+        mirror = eye ? (in.uv.x < 0.5 ? 0.0 : 0.4) : (kind > 8.5 && part < 0.5 ? 0.06 + 0.28 * smoothstep(0.6, -0.2, h) : 0.06);      // (the barracuda's flank: silver)
     } else if (eye) {
         // an eye of the finer model, standing out of the head: a black pupil, a silver ring that is blue-green above,
         // dark round its rim, and wet
@@ -1486,6 +1749,19 @@ fragment float4 sbFishFragment(SbRockOut in [[stage_in]],
         if (part > 5.5) alpha = 0.7;
         if ((part > 1.5 && part < 3.5) || (part > 3.5 && part < 4.5)) alpha = mix(alpha, 0.65, (1.0 - smoothstep(0.0, 0.22, in.uv.y)) * 0.6);
     }
+    if (!fin && !eye && !(kind > 7.5 && kind < 8.5) && kind < 9.5) {
+        // breathing (sbFishVertex): the dark of the open mouth between the jaws, and the red gills behind a lifted cover
+        float4 head = sbFishHead(kind);
+        float mouth = floor(in.growth.z) / 99.0, gill = fract(in.growth.z) / 0.99;
+        float inside = max((1.0 - smoothstep(0.05, 0.10, abs(h))) * (1.0 - smoothstep(0.70 * head.x, head.x, s)), 1.0 - smoothstep(0.0004, 0.0010, s))
+                     * smoothstep(0.08, 0.40, mouth);
+        float u = s - sbGillEdge(kind, h);
+        float slit = smoothstep(-0.0005, 0.0010, u) * (1.0 - smoothstep(0.0030, 0.0075, u)) * sbGillSide(kind, h) * smoothstep(0.10, 0.70, gill);
+        albedo = mix(albedo, float3(0.30, 0.035, 0.045), 0.80 * slit);
+        albedo = mix(albedo, float3(0.09, 0.02, 0.025), inside);
+        float plain = 1.0 - max(inside, slit);
+        mirror *= plain; stripe *= plain; red *= plain;
+    }
     float2 cuv = (p.xz - sunDir.xz / sunDir.y * p.y) / sbL;
     float3 c = caustic.sample(tile, cuv).rgb;
     c *= 0.70 + 0.30 * caustic.sample(tile, cuv * 0.23 + 0.4, level(4.0)).g;
@@ -1517,10 +1793,19 @@ fragment float4 sbFishFragment(SbRockOut in [[stage_in]],
         float3 own = mix(float3(0.00, 0.30, 1.00), float3(0.00, 0.78, 0.95), 0.25 + 0.60 * square) * (0.70 + 0.60 * spark);
         col += S.night.x * (0.16 * own * stripe * (0.55 + 0.45 * square) + 0.035 * red * float3(1.0, 0.06, 0.03));
         // and the worm on a hook: a glow-worm's yellow-green, in rings along it, a slow pulse running to its free end
-        if (kind > 7.5 && part > 2.5 && part < 3.5) {
+        if (kind > 7.5 && kind < 8.5 && part > 2.5 && part < 3.5) {
             float rings = 0.55 + 0.45 * sin(in.uv.x * 190.0), pulse = 0.72 + 0.28 * sin(U.time * 2.1 - in.uv.x * 5.0 + seed * 40.0);
             col += S.night.x * 0.42 * float3(0.42, 1.00, 0.12) * rings * pulse * (0.60 + 0.40 * square);
         }
+    }
+    if (kind > 10.5 && !eye) {
+        // A sea horse is as bright as it was painted (the user's picture: colours that glow on black). So besides the
+        // light that falls on it, it shows its colours of itself, stronger than they are, as bright as the water round
+        // it is lit (a little by night too); and what the water between it and the eye would take of them, the red
+        // first, is mostly put back.
+        float3 vivid = max(mix(float3(dot(albedo, float3(0.30, 0.50, 0.20))), albedo, 1.55), float3(0.0));
+        float level = 0.20 * dot(sun, float3(0.25, 0.55, 0.20)) + 1.1 * dot(sky, float3(0.25, 0.55, 0.20)) + 0.05 * S.night.x;
+        col = (0.55 * col + vivid * level * (fin ? 0.55 : 1.0)) * exp(S.extEye.xyz * min(t, 7.0) * 0.75);
     }
     float2 screen = in.pos.xy / float2(U.heightPx * U.aspect, U.heightPx);
     float4 o = sbFinish(col, d, t, screen, shafts, breakers, S);
@@ -1763,10 +2048,10 @@ struct SeabedScene: Codable, Equatable {
                             eye: between(0.38, 0.60), chop: between(0.85, 1.20), exposure: 1.05,
                             green: pow(1 / g, 0.8), blue: pow(1 / b, 0.8))
         s.relief = seabedRelief
-        s.rocks = SeabedScene.scatterRocks(seed: seed, amount: seabedRocks)
+        s.rocks = SeabedScene.rocksWanted(seed: seed)
         s.layout = layoutNow
-        s.corals = s.scatterCorals(amount: seabedCorals)
-        s.plants = s.scatterPlants(amount: seabedPlants)
+        s.corals = s.coralsWanted()
+        s.plants = s.plantsWanted()
         return s
     }
 
@@ -2286,12 +2571,12 @@ struct SeabedScene: Codable, Equatable {
         guard let d = json?.data(using: .utf8), var s = try? JSONDecoder().decode(SeabedScene.self, from: d), s.terrain.count == 8,
               s.terrain.allSatisfy({ $0.count == 4 }), s.sun.count == 3, s.ext.count == 3 else { return nil }
         if let r = s.rocks, !r.allSatisfy({ $0.count == 8 }) { s.rocks = nil }
-        if s.rocks == nil { s.rocks = scatterRocks(seed: s.seed, amount: seabedRocks) }      // a scene saved before there were rocks
+        if s.rocks == nil { s.rocks = rocksWanted(seed: s.seed) }      // a scene saved before there were rocks
         if let c = s.corals, !c.allSatisfy({ $0.count == 9 }) { s.corals = nil }       // also the corals of before the scans
         if s.layout != layoutNow { if (s.layout ?? 0) < 4 { s.corals = nil }; s.plants = nil; s.layout = layoutNow; relaid = true }      // set out when things still grew through each other
-        if s.corals == nil { s.corals = s.scatterCorals(amount: seabedCorals) }      // ... or corals
+        if s.corals == nil { s.corals = s.coralsWanted() }      // ... or corals
         if let p = s.plants, !p.allSatisfy({ $0.count == 9 }) { s.plants = nil }
-        if s.plants == nil { s.plants = s.scatterPlants(amount: seabedPlants) }      // ... or plants
+        if s.plants == nil { s.plants = s.plantsWanted() }      // ... or plants
         return s
     }
     var json: String { (try? JSONEncoder().encode(self)).flatMap { String(data: $0, encoding: .utf8) } ?? "" }
@@ -2313,6 +2598,8 @@ let fishChoices = [(0, "None"), (60, "A Few"), (240, "Some"), (600, "Many")]
 var seabedFish = Int(ProcessInfo.processInfo.environment["FLOW_FISH"] ?? "") ?? (flowDefaults.object(forKey: "seabedFish") as? Int ?? 240)
 /// Whether fishing lines hang in the water (SeabedShoal.Line).
 var seabedFishing = ProcessInfo.processInfo.environment["FLOW_FISHING"].map { $0 != "0" } ?? (flowDefaults.object(forKey: "seabedFishing") as? Bool ?? true)
+/// Whether a barracuda hunts the other fish (Predator.swift).
+var seabedPredator = ProcessInfo.processInfo.environment["FLOW_PREDATOR"].map { $0 != "0" } ?? (flowDefaults.object(forKey: "seabedPredator") as? Bool ?? true)
 /// How overgrown the rocks are, in hundredths (the Growth menu): 0 bare stone.
 let growthChoices = [(0, "Bare Stone"), (60, "Some Growth"), (100, "Overgrown")]
 var seabedGrowth = Float(Int(ProcessInfo.processInfo.environment["FLOW_GROWTH"] ?? "") ?? (flowDefaults.object(forKey: "seabedGrowth") as? Int ?? 100)) / 100
@@ -2421,6 +2708,7 @@ extension SeabedScene {
         let breaking = seabedFoam ? min(max((w.wind - 0.35) / 0.55, 0), 1) : 0
         return u + [light, night, SIMD4(w.rain, 1 + 1.6 * w.wind, flash, w.cloud), SIMD4(0, breaking * breaking * (3 - 2 * breaking), calm, flash * 0.40 / night.y),
                     SeabedScene.swellHeights(wind: w.wind), SIMD4(1 - hidden, 0, 0, 0)]
+            + [SIMD4<Float>](repeating: .zero, count: SeabedHorses.partings)       // (the shaders' parted: Renderer fills it in)
     }
     /// How high each of the swell's four waves (the shaders' sbSwells) runs in a wind of that strength (0 ... 1), metres.
     /// As in a real sea (the Phillips spectrum): a wind can raise waves no longer than its speed allows, so a light one
@@ -2713,7 +3001,8 @@ final class Seabed {
     static let maxPlants = 4000
     static var plants: [Coral] = []
     static var fish: Mesh?, fishFine: Mesh?
-    /// Every model of fish, as SeabedShoal's runs number them: the tetra, the finer tetra, then the reef fish.
+    /// Every model of fish, as SeabedShoal's runs number them: the tetra, the finer tetra, then the reef fish, the
+    /// fishing tackle, the crab and the sea horse.
     static var fishModels: [Mesh] = []
     /// The fish's shadows (see sbShoalLit), drawn every frame.
     static var shoalShadows: MTLTexture?
@@ -2903,6 +3192,8 @@ final class Seabed {
             Seabed.fishModels = [Seabed.fish, Seabed.fishFine ?? Seabed.fish].compactMap { $0 }
                 + (1...SeabedShoal.reef.count).compactMap { Seabed.mesh("reef\($0).mesh", device: device) }
                 + (0..<SeabedShoal.tackle).compactMap { Seabed.mesh("tackle\($0).mesh", device: device) }
+                + (0..<SeabedShoal.crabModels).compactMap { Seabed.mesh("crab\($0).mesh", device: device) }
+                + (0..<SeabedShoal.horseModels).compactMap { Seabed.mesh("seahorse\($0).mesh", device: device) }
             Seabed.shapes = SolidShapes.texture(device)
             let hd = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .depth16Unorm, width: Seabed.shadowSize, height: Seabed.shadowSize, mipmapped: false)
             hd.usage = [.renderTarget, .shaderRead]

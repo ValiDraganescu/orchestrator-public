@@ -17,8 +17,8 @@ public final class PasswordEntry: Identifiable, Equatable, Hashable {
     /// list, search, dashboard or extension fill.
     public enum Kind: String, Sendable {
         case login
-        /// An age key pair: title = name, username = public key (`age1…`),
-        /// password = the sealed secret key (`AGE-SECRET-KEY-1…`).
+        /// An age key pair: title = name, username = public key (`age1…` or `age1pq1…`),
+        /// password = the sealed secret key (`AGE-SECRET-KEY-1…` / `AGE-SECRET-KEY-PQ-1…`).
         case ageIdentity = "age_identity"
         /// Someone else's age public key: title = name, username = key.
         case ageRecipient = "age_recipient"

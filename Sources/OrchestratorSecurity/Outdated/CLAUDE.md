@@ -14,7 +14,7 @@ Which dependencies of a project's main branch are behind their newest stable rel
 | `../Engine/SecurityStore+Outdated.swift` | `outdated(projectID:mainCheckout:)`, `checkReleases`, `upgradeBrief`, `startUpgrade` |
 | `../SecurityControlHandlers+Outdated.swift` | `cve_outdated { kind?, package?, limit?, refresh? }` (tool text in `Sources/orc/SecurityTools.swift`) |
 
-App side: `Views/Projects/Library/Security/ProjectOutdatedTable.swift` (the Outdated mode of Project ▸ Library ▸ Security), the Outdated tile, `SecurityActions.copyUpgrade / upgradeWithAgent / checkReleases`, `SecurityAgentLauncher.launchUpgrade` (same spawn as a fix agent, `exactName: false`), `SecurityAlertDelivery.deliverReleases` (click → `SecurityReveal.revealOutdatedFromAnywhere`), Settings ▸ Security (Package registries source row, New releases alert picker).
+App side: `Views/Projects/Library/Security/ProjectOutdatedTable.swift` (the Outdated mode of the Security tool window), the Outdated tile, `SecurityActions.copyUpgrade / upgradeWithAgent / checkReleases`, `SecurityAgentLauncher.launchUpgrade` (same spawn as a fix agent, `exactName: false`), `SecurityAlertDelivery.deliverReleases` (click → `SecurityReveal.revealOutdatedFromAnywhere`), Settings ▸ Security (Package registries source row, New releases alert picker).
 
 ## Rules
 

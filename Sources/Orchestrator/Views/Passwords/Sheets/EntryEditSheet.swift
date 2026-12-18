@@ -24,6 +24,13 @@ struct EntryEditSheet: View {
     /// always go through `saveEntry`, which is upsert-shaped server-side.
     let entry: PasswordEntry
     let isNew: Bool
+    /// Duplicate: `entry` is a new, unsaved entry and the form opens with
+    /// this entry's values (title + " copy"; secrets opened and sealed again
+    /// on Save; custom fields as new fields; attachments and project shares
+    /// not copied). Nothing is saved until Save.
+    var duplicateOf: PasswordEntry? = nil
+    /// Called with the entry's id after Save.
+    var onSaved: ((String) -> Void)? = nil
 
     @State private var title: String = ""
     @State private var username: String = ""
@@ -150,7 +157,7 @@ struct EntryEditSheet: View {
 
     private var header: some View {
         HStack {
-            Text(isNew ? "New Entry" : "Edit Entry")
+            Text(duplicateOf != nil ? "Duplicate Entry" : isNew ? "New Entry" : "Edit Entry")
                 .scaledFont(.title3.weight(.semibold))
             Spacer()
         }
@@ -429,27 +436,39 @@ struct EntryEditSheet: View {
     }
 
     private func loadFromEntry() {
-        title = entry.title
-        username = entry.username
-        // The one decrypt for this edit: this entry's secrets, held only
-        // while the sheet is open.
-        opened = Opened(
-            password: passwordVM.reveal(.password, of: entry),
-            notes: passwordVM.reveal(.notes, of: entry),
-            totpSecret: passwordVM.reveal(.totpSecret, of: entry),
-            fields: entry.customFields.map { CustomFieldDraft($0, value: passwordVM.reveal($0)) }
+        let source = duplicateOf ?? entry
+        title = duplicateOf == nil ? source.title : "\(source.title) copy"
+        username = source.username
+        // The one decrypt for this edit: this entry's secrets (or, for a
+        // duplicate, the original's), held only while the sheet is open.
+        let values = Opened(
+            password: passwordVM.reveal(.password, of: source),
+            notes: passwordVM.reveal(.notes, of: source),
+            totpSecret: passwordVM.reveal(.totpSecret, of: source),
+            fields: source.customFields.map { CustomFieldDraft($0, value: passwordVM.reveal($0)) }
         )
-        password = opened.password
-        url = entry.url
-        notes = opened.notes
-        totpSecret = opened.totpSecret
-        totpPeriod = entry.totpPeriod
-        totpDigits = entry.totpDigits
-        enableTOTP = entry.hasTOTP
-        favorite = entry.favorite
-        tags = entry.tags
+        if duplicateOf == nil {
+            opened = values
+            customFields = values.fields
+        } else {
+            // Nothing is stored yet: every value counts as changed, so Save
+            // seals each one afresh, and the fields get ids of their own.
+            opened = Opened()
+            let live = Set(source.customFields.filter { !$0.isDeleted }.map(\.id))
+            customFields = values.fields.filter { live.contains($0.id) }.map {
+                CustomFieldDraft(key: $0.key, value: $0.value, isProtected: $0.isProtected)
+            }
+        }
+        password = values.password
+        url = source.url
+        notes = values.notes
+        totpSecret = values.totpSecret
+        totpPeriod = source.totpPeriod
+        totpDigits = source.totpDigits
+        enableTOTP = source.hasTOTP
+        favorite = source.favorite
+        tags = source.tags
         newTagDraft = ""
-        customFields = opened.fields
         deletedFieldIDs = []
         revealedFieldIDs = []
     }
@@ -507,6 +526,7 @@ struct EntryEditSheet: View {
             }
         }
 
+        onSaved?(entry.id)
         dismiss()
     }
 

@@ -1,25 +1,26 @@
-import CoreServices
 import Foundation
+import OrchestratorCore
 
-/// FSEvents over a set of checkout roots, firing `onChange(checkoutPath)`
+/// File changes over a set of checkout roots, firing `onChange(checkoutPath)`
 /// when a tracked file name (lockfile, manifest, Dockerfile, compose file)
 /// changes anywhere under a root outside the skipped directories,
-/// debounced (2 s by default) per checkout. Events are filtered and
-/// delivered on a private serial queue, never on main; the callback hops
-/// to its own actor. The Projects tab's `DirectoryEventStream` reports
-/// directory-level events for one tree; this one needs file names across
-/// many roots, so it is its own stream.
+/// debounced (2 s by default) per checkout. One `CheckoutWatcher`
+/// subscription per root (Core): nothing git ignores is watched, the files
+/// right inside a spine folder are followed only when their name is
+/// tracked, and a checkout the Projects tab also shows shares its stream.
+/// Events are filtered and delivered on a private serial queue, never on
+/// main; the callback hops to its own actor.
 public final class InventoryWatcher: @unchecked Sendable {
     public typealias Handler = @Sendable (_ checkoutPath: String) -> Void
 
     private let queue = DispatchQueue(label: "orchestrator.security.inventory-watcher")
     private let handler: Handler
     private let debounce: TimeInterval
-    private var stream: FSEventStreamRef?
     private var roots: [String] = []
     /// FSEvents reports resolved paths (`/private/var/…` for `/var/…`), so
     /// each root is matched by its real path and reported as given.
     private var realRoots: [(real: String, root: String)] = []
+    private var tokens: [String: CheckoutWatchToken] = [:]
     private var pending: [String: DispatchWorkItem] = [:]
 
     public init(debounce: TimeInterval = 2, handler: @escaping Handler) {
@@ -27,19 +28,36 @@ public final class InventoryWatcher: @unchecked Sendable {
         self.handler = handler
     }
 
-    deinit { stopStream() }
+    deinit {
+        for token in tokens.values { token.cancel() }
+    }
 
     /// Replaces the watched roots (normalized, no trailing slash). An
-    /// empty set stops the stream.
+    /// empty set stops watching. Subscribing and cancelling only queue
+    /// work in `CheckoutWatcher`: nothing here waits on `fseventsd`.
     public func watch(roots newRoots: [String]) {
         queue.sync {
             let normalized = Array(Set(newRoots.map(LockfileScanner.normalized))).sorted()
             guard normalized != roots else { return }
-            stopStream()
             roots = normalized
             realRoots = roots.map { (Self.realPath($0), $0) }
-            guard !roots.isEmpty else { return }
-            startStream()
+            let wanted = Set(roots)
+            for (root, token) in tokens where !wanted.contains(root) {
+                token.cancel()
+                tokens[root] = nil
+                pending[root]?.cancel()
+                pending[root] = nil
+            }
+            let interest = WatchInterest(spineFiles: .named { name in
+                LockfileKind.isTracked(fileName: name) || name == MitigationsFile.fileName
+            })
+            for root in roots where tokens[root] == nil {
+                tokens[root] = CheckoutWatcher.shared.watch(root, interest: interest, queue: queue) { [weak self] batch in
+                    guard let self else { return }
+                    if batch.rescan { self.schedule(root) }
+                    self.handle(paths: batch.changes.map(\.path), mustRescan: false)
+                }
+            }
         }
     }
 
@@ -97,37 +115,5 @@ public final class InventoryWatcher: @unchecked Sendable {
         }
         pending[root] = item
         queue.asyncAfter(deadline: .now() + debounce, execute: item)
-    }
-
-    private func startStream() {
-        var context = FSEventStreamContext(version: 0, info: Unmanaged.passUnretained(self).toOpaque(),
-                                           retain: nil, release: nil, copyDescription: nil)
-        let callback: FSEventStreamCallback = { _, info, count, paths, flags, _ in
-            guard let info else { return }
-            let me = Unmanaged<InventoryWatcher>.fromOpaque(info).takeUnretainedValue()
-            let list = Unmanaged<CFArray>.fromOpaque(paths).takeUnretainedValue() as? [String] ?? []
-            let rescan = FSEventStreamEventFlags(kFSEventStreamEventFlagMustScanSubDirs | kFSEventStreamEventFlagRootChanged)
-            var mustRescan = false
-            for i in 0..<count where flags[i] & rescan != 0 { mustRescan = true }
-            me.handle(paths: list, mustRescan: mustRescan)
-        }
-        guard let stream = FSEventStreamCreate(
-            nil, callback, &context, realRoots.map(\.real) as CFArray,
-            FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 0.5,
-            FSEventStreamCreateFlags(kFSEventStreamCreateFlagUseCFTypes | kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagWatchRoot)
-        ) else { return }
-        self.stream = stream
-        FSEventStreamSetDispatchQueue(stream, queue)
-        FSEventStreamStart(stream)
-    }
-
-    private func stopStream() {
-        guard let stream else { return }
-        FSEventStreamStop(stream)
-        FSEventStreamInvalidate(stream)
-        FSEventStreamRelease(stream)
-        self.stream = nil
-        for (_, item) in pending { item.cancel() }
-        pending = [:]
     }
 }

@@ -31,48 +31,98 @@ enum WorktreeActions {
         return alert.runModal() == .alertFirstButtonReturn
     }
 
-    /// Force-removes the worktree and its branch off the main thread, then
-    /// `finish`es. `completion` gets the error message, or nil on success.
+    /// Why a cleanup failed, and whether the worktree is gone all the same
+    /// (only its folder, its branch or the remote branch is left).
+    struct Failure {
+        let message: String
+        let worktreeGone: Bool
+    }
+
+    /// Closes what runs in the worktree, then force-removes it and its
+    /// branch off the main thread, then `finish`es. What git would refuse is
+    /// checked first, so a refusal closes nothing. `completion` gets nil on
+    /// success.
     static func deleteWithoutMerging(
         _ target: WorktreeCleanupTarget,
         store: TerminalStore,
         state: AppState,
-        completion: @escaping @MainActor (String?) -> Void
+        completion: @escaping @MainActor (Failure?) -> Void
     ) {
         guard let branch = target.branch else {
-            completion("This worktree has no branch (detached HEAD).")
+            completion(Failure(message: "This worktree has no branch (detached HEAD).", worktreeGone: false))
             return
         }
-        let snapshot = (repo: target.rootPath, wt: target.worktreePath, branch: branch)
-        Task.detached {
+        let (repo, path) = (target.rootPath, target.worktreePath)
+        Task { @MainActor in
             do {
-                try Worktrees.removeWithoutMerge(
-                    repoPath: snapshot.repo,
-                    worktreePath: snapshot.wt,
-                    branch: snapshot.branch
-                )
-                await MainActor.run {
-                    finish(target, store: store, state: state)
-                    completion(nil)
-                }
+                try await Task.detached {
+                    try Worktrees.checkRemovable(repoPath: repo, worktreePath: path, deletingBranch: branch)
+                }.value
+                await stopWork(in: target, store: store, state: state)
+                try await Task.detached {
+                    try Worktrees.removeWithoutMerge(repoPath: repo, worktreePath: path, branch: branch)
+                }.value
+                finish(target, store: store, state: state)
+                completion(nil)
             } catch {
-                let msg = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-                await MainActor.run { completion(msg) }
+                completion(failed(error, target: target, store: store, state: state))
             }
         }
     }
 
-    /// After the worktree is gone: close the terminals that worked in it,
+    /// Closes the worktree's terminals, runs and language servers and waits
+    /// for their processes to exit. Deleting the folder under them fails as
+    /// soon as one writes a file ("Directory not empty").
+    static func stopWork(in target: WorktreeCleanupTarget, store: TerminalStore, state: AppState?) async {
+        guard let root = store.roots.first(where: { $0.cwd == target.rootPath }) else { return }
+        let processes = store.processes(inWorktree: target.worktreePath, of: root)
+        closeWork(in: target, root: root, store: store, state: state)
+        if await !ProcessTree.waitForExit(of: processes) {
+            Log.info("WorktreeActions: some processes of \(target.worktreePath) are still running, deleting it anyway")
+        }
+    }
+
+    /// Logs a failed cleanup and brings the project's lists up to date with
+    /// what it did get done.
+    static func failed(_ error: Error, target: WorktreeCleanupTarget, store: TerminalStore, state: AppState) -> Failure {
+        let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        Log.info("WorktreeActions: cleanup of \(target.worktreePath) failed: \(message)")
+        var gone = !FileManager.default.fileExists(atPath: target.worktreePath)
+        if case Worktrees.WTError.leftoverFolder = error { gone = true }
+        if gone {
+            finish(target, store: store, state: state)
+        } else if let root = store.roots.first(where: { $0.cwd == target.rootPath }) {
+            root.refreshLocalBranches()
+            root.refreshLinkedWorktrees()
+        }
+        return Failure(message: message, worktreeGone: gone)
+    }
+
+    /// After the worktree is gone: close whatever still works in it,
     /// refresh the project's branch and worktree lists, and move the
     /// picker off the removed worktree.
-    static func finish(_ target: WorktreeCleanupTarget, store: TerminalStore, state: AppState) {
+    static func finish(_ target: WorktreeCleanupTarget, store: TerminalStore, state: AppState?) {
         guard let root = store.roots.first(where: { $0.cwd == target.rootPath }) else { return }
+        closeWork(in: target, root: root, store: store, state: state)
+        if root.navigation.worktreeScope == .worktree(path: target.id) {
+            if let state, state.selectedRootID == root.id {
+                state.worktreeScope = .main
+            } else {
+                root.navigation.worktreeScope = .main
+            }
+        }
+        root.refreshLocalBranches()
+        root.refreshLinkedWorktrees()
+        store.scheduleSave()
+    }
+
+    private static func closeWork(in target: WorktreeCleanupTarget, root: RootProject, store: TerminalStore, state: AppState?) {
         for session in root.sessions(inWorktree: target.worktreePath) {
             // Clear the selection BEFORE `store.remove` so the detail pane
             // unmounts in the same tick (see `ProjectSpawnActions.close`).
             if let selected = root.navigation.sessionID,
                selected == session.id || session.contains(selected) {
-                if state.selectedRootID == root.id {
+                if let state, state.selectedRootID == root.id {
                     state.selectTerminalSession(nil)
                 } else {
                     root.navigation.selection = nil
@@ -80,18 +130,9 @@ enum WorktreeActions {
             }
             store.remove(session)
         }
-        if root.navigation.worktreeScope == .worktree(path: target.id) {
-            if state.selectedRootID == root.id {
-                state.worktreeScope = .main
-            } else {
-                root.navigation.worktreeScope = .main
-            }
-        }
+        store.dismissRuns(inWorktree: target.worktreePath, of: root)
         // Its language servers and index go with it.
         CodeWorkspaces.shared.forget(target.worktreePath)
-        root.refreshLocalBranches()
-        root.refreshLinkedWorktrees()
-        store.scheduleSave()
     }
 
     /// A worktree removed outside Orchestrator (an agent's `git worktree

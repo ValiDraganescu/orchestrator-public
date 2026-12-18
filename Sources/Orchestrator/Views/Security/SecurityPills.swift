@@ -103,7 +103,7 @@ struct PossibleMatchPill: View {
     }
 }
 
-/// The badge on a Library row, starred chip or picker row: `KEV`, else the
+/// The badge on the ribbon's Security icon, a starred chip or a picker row: `KEV`, else the
 /// open count, coloured by the worst severity. Nothing when clean.
 struct SecurityBadgePill: View {
     let summary: SecuritySummary

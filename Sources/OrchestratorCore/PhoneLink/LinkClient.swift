@@ -15,17 +15,35 @@ public enum LinkStatus: Equatable, Sendable {
 @MainActor
 public final class LinkStatusModel: ObservableObject {
     @Published public private(set) var status: LinkStatus = .offline
+    /// How the current connection is protected; nil while not online.
+    /// `.legacy` = the Mac's Orchestrator predates forward secrecy.
+    @Published public private(set) var security: LinkSecurity?
+    /// The current connection goes over the tailnet (Away from home), not
+    /// the local network. False while not online.
+    @Published public private(set) var overTailnet = false
+    /// The Mac has offered its tailnet address (its Away from home is on).
+    @Published public private(set) var remoteOffered = false
     nonisolated init() {}
 
-    func update(_ status: LinkStatus) {
+    func update(_ status: LinkStatus, security: LinkSecurity? = nil, overTailnet: Bool? = nil) {
         if self.status != status { self.status = status }
+        let online: Bool = if case .online = status { true } else { false }
+        let security: LinkSecurity? = online ? (security ?? self.security) : nil
+        if self.security != security { self.security = security }
+        let tailnet = online ? (overTailnet ?? self.overTailnet) : false
+        if self.overTailnet != tailnet { self.overTailnet = tailnet }
+    }
+
+    func setRemoteOffered(_ offered: Bool) {
+        if remoteOffered != offered { remoteOffered = offered }
     }
 }
 
 /// The phone's side of the link: connects to the paired Mac (Bonjour name
-/// first, then the addresses from the pairing QR), says hello, and keeps
-/// reconnecting with backoff while `connect` is in effect. Only works while
-/// both are on the same network — there is no server in between.
+/// first, then the Mac's tailnet address through `setRemoteRoute` when it
+/// has one, then the addresses from the pairing QR), says hello, and keeps
+/// reconnecting with backoff while `connect` is in effect. No server in
+/// between: the same network, or the user's tailnet (Away from home).
 ///
 /// Requests from the Mac (`alarm/apply`) go to `setRequestHandler`; vault
 /// changes from the Mac arrive on `vaultEvents`; `onlineEvents` fires after
@@ -39,11 +57,14 @@ public actor LinkClient: VaultSyncChannel {
         public var secret: Data
         public var port: UInt16?
         public var hosts: [String]
+        /// The Mac's tailnet address, learned from its hello or a
+        /// `meta/event`; nil while the Mac's Away from home is off.
+        public var remote: LinkRemoteEndpoint?
         /// Off in tests (no Bonjour on loopback).
         public var useBonjour: Bool
 
         public init(macID: String, macName: String, deviceID: String, deviceName: String, secret: Data,
-                    port: UInt16?, hosts: [String], useBonjour: Bool = true) {
+                    port: UInt16?, hosts: [String], remote: LinkRemoteEndpoint? = nil, useBonjour: Bool = true) {
             self.macID = macID
             self.macName = macName
             self.deviceID = deviceID
@@ -51,6 +72,7 @@ public actor LinkClient: VaultSyncChannel {
             self.secret = secret
             self.port = port
             self.hosts = hosts
+            self.remote = remote
             self.useBonjour = useBonjour
         }
 
@@ -65,9 +87,23 @@ public actor LinkClient: VaultSyncChannel {
     public nonisolated var vaultEvents: AsyncStream<VaultEvent> { eventBox.stream }
     public nonisolated var seedsEmptyHub: Bool { false }
     public nonisolated var onlineEvents: AsyncStream<Void> { onlineBox.stream }
+    /// The config after the Mac changed something worth keeping (its tailnet
+    /// address): the app saves it (`LinkPairingStorage.save`).
+    public nonisolated var configChanges: AsyncStream<Config> { configBox.stream }
+
+    /// Turns the Mac's tailnet address into a local endpoint to connect to
+    /// (the phone's embedded Tailscale node behind a loopback forwarder), or
+    /// nil when that route isn't available now (off, signed out, no tailnet).
+    public typealias RemoteRoute = @Sendable (LinkRemoteEndpoint) async -> NWEndpoint?
 
     private nonisolated let eventBox = LinkEventStream<VaultEvent>()
     private nonisolated let onlineBox = LinkEventStream<Void>()
+    private nonisolated let configBox = LinkEventStream<Config>()
+    private var remoteRoute: RemoteRoute?
+    /// Whether the phone is on a local network at all (Wi-Fi or wired):
+    /// without one, Bonjour and the QR's LAN addresses can only time out.
+    private nonisolated let pathMonitor = NWPathMonitor()
+    private nonisolated let localNetwork = LinkLocalNetworkFlag()
     private let queue = DispatchQueue(label: "orchestrator.link.client")
     private var config: Config?
     private var peer: LinkPeer?
@@ -83,6 +119,15 @@ public actor LinkClient: VaultSyncChannel {
     public init(backoff: LinkBackoff = LinkBackoff(), attemptTimeout: TimeInterval = 6) {
         self.backoff = backoff
         self.attemptTimeout = attemptTimeout
+        let flag = localNetwork
+        pathMonitor.pathUpdateHandler = { path in
+            flag.set(path.usesInterfaceType(.wifi) || path.usesInterfaceType(.wiredEthernet))
+        }
+        pathMonitor.start(queue: DispatchQueue(label: "orchestrator.link.path"))
+    }
+
+    public func setRemoteRoute(_ route: RemoteRoute?) {
+        remoteRoute = route
     }
 
     public func setRequestHandler(_ handler: @escaping LinkPeer.RequestHandler) {
@@ -95,6 +140,8 @@ public actor LinkClient: VaultSyncChannel {
 
     public func connect(_ config: Config) {
         self.config = config
+        let offered = config.remote != nil
+        Task { await statusModel.setRemoteOffered(offered) }
         wanted = true
         attempt = 0
         reconnectTask?.cancel()
@@ -141,27 +188,49 @@ public actor LinkClient: VaultSyncChannel {
         defer { connectTask = nil }
         guard let config, wanted else { return }
         await statusModel.update(.connecting)
-        for endpoint in Self.endpoints(for: config) {
+        let local = onLocalNetwork
+        if local, let bonjour = Self.bonjourEndpoint(for: config) {
             if Task.isCancelled || !wanted { return }
-            if await tryConnect(endpoint, config: config) { return }
+            if await tryConnect(bonjour, config: config, overTailnet: false) { return }
+        }
+        // The tailnet before the QR's LAN addresses: away from home those can
+        // only time out, and at home Bonjour has usually answered already.
+        if let remote = config.remote, let route = remoteRoute {
+            if Task.isCancelled || !wanted { return }
+            if let endpoint = await route(remote), await tryConnect(endpoint, config: config, overTailnet: true) {
+                return
+            }
+        }
+        if local {
+            for endpoint in Self.hostEndpoints(for: config) {
+                if Task.isCancelled || !wanted { return }
+                if await tryConnect(endpoint, config: config, overTailnet: false) { return }
+            }
         }
         await statusModel.update(.offline)
         scheduleReconnect()
     }
 
+    /// Wi-Fi or wired, or the path isn't known yet (assume yes).
+    private nonisolated var onLocalNetwork: Bool { localNetwork.get() }
+
     static func endpoints(for config: Config) -> [NWEndpoint] {
-        var out: [NWEndpoint] = []
-        if config.useBonjour {
-            out.append(.service(name: config.macID, type: LinkTransport.serviceType, domain: "local.", interface: nil))
-        }
-        if let port = config.port, let nwPort = NWEndpoint.Port(rawValue: port) {
-            out += config.hosts.map { .hostPort(host: NWEndpoint.Host($0), port: nwPort) }
-        }
-        return out
+        (bonjourEndpoint(for: config).map { [$0] } ?? []) + hostEndpoints(for: config)
     }
 
-    /// One endpoint: TLS up within `attemptTimeout`, then hello.
-    private func tryConnect(_ endpoint: NWEndpoint, config: Config) async -> Bool {
+    static func bonjourEndpoint(for config: Config) -> NWEndpoint? {
+        guard config.useBonjour else { return nil }
+        return .service(name: config.macID, type: LinkTransport.serviceType, domain: "local.", interface: nil)
+    }
+
+    static func hostEndpoints(for config: Config) -> [NWEndpoint] {
+        guard let port = config.port, let nwPort = NWEndpoint.Port(rawValue: port) else { return [] }
+        return config.hosts.map { .hostPort(host: NWEndpoint.Host($0), port: nwPort) }
+    }
+
+    /// One endpoint: TLS up within `attemptTimeout`, then `meta/kex`
+    /// (falls back to a plain hello on a Mac from before it), then hello.
+    private func tryConnect(_ endpoint: NWEndpoint, config: Config, overTailnet: Bool) async -> Bool {
         let params = LinkTransport.parameters(keys: [(config.deviceID, config.secret)])
         let peer = LinkPeer(connection: NWConnection(to: endpoint, using: params), queue: queue)
         let ready = LinkReadyLatch()
@@ -179,6 +248,10 @@ public actor LinkClient: VaultSyncChannel {
                 Task { await self?.peerClosed(peer) }
             }
         }, onRequest: handler, onEvent: { [weak self] env in
+            if env.stream == LinkStream.meta, let notice = try? env.payload?.decode(LinkRemoteNotice.self) {
+                Task { await self?.remoteChanged(notice.remote) }
+                return
+            }
             guard env.stream == LinkStream.vault, let payload = env.payload,
                   let event = VaultEvent.decode(payload) else { return }
             self?.eventBox.yield(event)
@@ -192,13 +265,15 @@ public actor LinkClient: VaultSyncChannel {
         let hello = LinkHello(deviceID: config.deviceID, deviceName: config.deviceName,
                               proof: LinkSecret.helloProof(secret: config.secret, deviceID: config.deviceID))
         do {
-            let result = try await peer.call(LinkStream.meta, "hello", try LinkJSON.encode(hello),
+            let security = try await peer.secure(deviceID: config.deviceID, secret: config.secret)
+            let result = try await peer.call(LinkStream.meta, LinkVerb.hello, try LinkJSON.encode(hello),
                                              as: LinkHelloResult.self, timeout: 10)
             self.peer = peer
             isOnline = true
             attempt = 0
             if result.macName != config.macName { self.config?.macName = result.macName }
-            await statusModel.update(.online(macName: result.macName))
+            await remoteChanged(result.remote)
+            await statusModel.update(.online(macName: result.macName), security: security, overTailnet: overTailnet)
             onlineBox.yield(())
             return true
         } catch {
@@ -206,6 +281,17 @@ public actor LinkClient: VaultSyncChannel {
             await statusModel.update(.error((error as? LinkError)?.message ?? error.localizedDescription))
             return false
         }
+    }
+
+    /// The Mac's tailnet address appeared, changed or went: keep it for the
+    /// next connection and have the app save it. A Mac from before Away from
+    /// home sends none, the same as one with it off.
+    private func remoteChanged(_ remote: LinkRemoteEndpoint?) async {
+        guard var config, config.remote != remote else { return }
+        config.remote = remote
+        self.config = config
+        await statusModel.setRemoteOffered(remote != nil)
+        configBox.yield(config)
     }
 
     private func peerClosed(_ closed: LinkPeer) async {
@@ -268,9 +354,10 @@ public actor LinkClient: VaultSyncChannel {
         try await call(LinkStream.vault, "get_salt", as: VaultSaltResult.self)
     }
 
-    public func setSalt(_ salt: String, baseRev: Int64?) async throws -> VaultRevResult {
+    public func setSalt(_ salt: String, baseRev: Int64?, keyring: VaultKeyringInfo?) async throws -> VaultRevResult {
         try await call(LinkStream.vault, "set_salt",
-                       try LinkJSON.encode(VaultSetSaltRequest(salt: salt, baseRev: baseRev)), as: VaultRevResult.self)
+                       try LinkJSON.encode(VaultSetSaltRequest(salt: salt, baseRev: baseRev, keyring: keyring)),
+                       as: VaultRevResult.self)
     }
 
     public func attachmentList(sinceRev: Int64?) async throws -> VaultAttachmentListResult {
@@ -290,6 +377,25 @@ public actor LinkClient: VaultSyncChannel {
     public func attachmentDelete(id: String) async throws -> VaultRevResult {
         try await call(LinkStream.vault, "attachment_delete", try LinkJSON.encode(VaultDeleteRequest(id: id)),
                        as: VaultRevResult.self)
+    }
+}
+
+/// Whether the phone is on Wi-Fi or wired, from `NWPathMonitor`; true until
+/// the first reading.
+final class LinkLocalNetworkFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = true
+
+    func set(_ new: Bool) {
+        lock.lock()
+        value = new
+        lock.unlock()
+    }
+
+    func get() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return value
     }
 }
 
@@ -341,6 +447,8 @@ public enum LinkPairingStorage {
         var deviceID: String
         var port: UInt16?
         var hosts: [String]
+        /// Additive: absent in a pairing stored before Away from home.
+        var remote: LinkRemoteEndpoint?
     }
 
     public static func load(deviceName: String) -> LinkClient.Config? {
@@ -348,14 +456,15 @@ public enum LinkPairingStorage {
               let stored = try? JSONDecoder().decode(Stored.self, from: data),
               let secret = loadSecret() else { return nil }
         return LinkClient.Config(macID: stored.macID, macName: stored.macName, deviceID: stored.deviceID,
-                                 deviceName: deviceName, secret: secret, port: stored.port, hosts: stored.hosts)
+                                 deviceName: deviceName, secret: secret, port: stored.port, hosts: stored.hosts,
+                                 remote: stored.remote)
     }
 
     @discardableResult
     public static func save(_ config: LinkClient.Config) -> Bool {
         guard saveSecret(config.secret) else { return false }
         let stored = Stored(macID: config.macID, macName: config.macName, deviceID: config.deviceID,
-                            port: config.port, hosts: config.hosts)
+                            port: config.port, hosts: config.hosts, remote: config.remote)
         UserDefaults.standard.set(try? JSONEncoder().encode(stored), forKey: defaultsKey)
         return true
     }

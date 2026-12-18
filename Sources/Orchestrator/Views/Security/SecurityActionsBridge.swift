@@ -137,7 +137,7 @@ extension SecurityActions {
     }
 }
 
-/// Landing on a finding: Project ▸ Library ▸ Security with it selected, or
+/// Landing on a finding: the Security tool window with it selected, or
 /// the Security tab's This Mac scope. `SecurityWiring.revealFinding`
 /// (notification clicks) goes through `revealFromAnywhere`.
 @MainActor

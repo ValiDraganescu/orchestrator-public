@@ -8,8 +8,9 @@ import SQLite3
 /// Bytes are sealed with AES-256-GCM (CryptoKit: hardware-fast and
 /// authenticated, so a tampered or truncated file fails to open instead of
 /// decrypting to garbage) under a key derived from the **Vault key** with
-/// HKDF, so the field cipher (CBC) and this one never share a key. Layout of
-/// `encrypted_data` (a BLOB): `0x01` format byte + GCM combined
+/// HKDF, so the field cipher and this one never share a key. Layout of
+/// `encrypted_data` (a BLOB): a format byte (`0x01` under a generation-1
+/// key, `0x02` under a generation-2 one, `VaultKeys`) + GCM combined
 /// (nonce ‖ ciphertext ‖ tag). The file name is a normal encrypted field.
 ///
 /// Attachments sync over the Phone link as their own objects (sealed bytes
@@ -18,36 +19,19 @@ import SQLite3
 /// dropped) until the hub has it. The pull high-water mark is
 /// `metadata.attachments_last_seen_rev`.
 extension VaultDatabase {
-    static let attachmentFormatV1: UInt8 = 0x01
     /// Largest single file accepted. Whole files are held in memory while
     /// sealing and opening, so this bounds RAM, not the count.
     /// 100 MB: the phone holds a whole file in memory too.
     public static let maxAttachmentBytes = 100 * 1024 * 1024
 
-    static func attachmentKey(vaultKey: Data) -> SymmetricKey {
-        HKDF<SHA256>.deriveKey(
-            inputKeyMaterial: SymmetricKey(data: vaultKey),
-            info: Data("orchestrator-vault-attachment-v1".utf8),
-            outputByteCount: 32
-        )
+    /// Seal a file's bytes for the vault (`VaultKeys.sealAttachment`).
+    static func sealAttachment(_ data: Data, vaultKey: VaultKeys) throws -> Data {
+        try vaultKey.sealAttachment(data)
     }
 
-    static func sealAttachment(_ data: Data, vaultKey: Data) throws -> Data {
-        let box = try CryptoKit.AES.GCM.seal(data, using: attachmentKey(vaultKey: vaultKey))
-        guard let combined = box.combined else {
-            throw VaultError.cryptoError("Could not encrypt the attachment")
-        }
-        var out = Data([attachmentFormatV1])
-        out.append(combined)
-        return out
-    }
-
-    static func openAttachment(_ sealed: Data, vaultKey: Data) throws -> Data {
-        guard sealed.first == attachmentFormatV1 else {
-            throw VaultError.corruptedData("Unknown attachment format")
-        }
-        let box = try CryptoKit.AES.GCM.SealedBox(combined: sealed.dropFirst())
-        return try CryptoKit.AES.GCM.open(box, using: attachmentKey(vaultKey: vaultKey))
+    /// Open sealed bytes of either key generation (`VaultKeys.openAttachment`).
+    static func openAttachment(_ sealed: Data, vaultKey: VaultKeys) throws -> Data {
+        try vaultKey.openAttachment(sealed)
     }
 
     // MARK: - Rows

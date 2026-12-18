@@ -128,8 +128,14 @@ struct VideoWatchMedia {
         var args = ["-J", "--no-playlist", "--no-warnings"]
         if let browser = request.cookiesFromBrowser { args += ["--cookies-from-browser", browser] }
         args += ["--", url]
-        let outcome = try await LoggedProcess.run(runtime.ytDlp, args, environment: env(runtime),
+        var outcome = try await LoggedProcess.run(runtime.ytDlp, args, environment: env(runtime),
                                                       log: log, append: true, stdout: out, timeout: 5 * 60)
+        // The first call to the site: when it fails, a newer yt-dlp gets one try.
+        if outcome.status != 0, !outcome.timedOut, !runtime.root.isEmpty,
+           await VideoWatchRuntime(root: runtime.root).updateYtDlp() {
+            outcome = try await LoggedProcess.run(runtime.ytDlp, args, environment: env(runtime),
+                                                  log: log, append: true, stdout: out, timeout: 5 * 60)
+        }
         guard outcome.status == 0,
               let data = FileManager.default.contents(atPath: out),
               let info = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {

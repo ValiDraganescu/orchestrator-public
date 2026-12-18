@@ -376,7 +376,7 @@ struct SecurityActions {
     var sendToAgent: (_ finding: Finding, _ sessionID: UUID, _ branch: Bool) -> Void = { _, _, _ in }
     /// Open a link (the fix's pull request) in the browser.
     var openURL: (_ url: URL) -> Void = { _ in }
-    /// Reveal the finding in Project ▸ Library ▸ Security.
+    /// Reveal the finding in the Security tool window.
     var openInProject: (_ findingID: String, _ projectID: UUID?) -> Void = { _, _ in }
     /// Run (or refresh) the field report for a CVE.
     var fieldReport: (_ cveID: String, _ refresh: Bool) -> Void = { _, _ in }

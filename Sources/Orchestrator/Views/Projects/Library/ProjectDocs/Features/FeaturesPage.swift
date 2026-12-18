@@ -3,7 +3,7 @@ import OrchestratorProjectDocs
 import OrchestratorUI
 import SwiftUI
 
-/// Library ▸ Features: the feature list, the picked feature's tabs, and the operator's comments
+/// The Features tool window: the feature list, the picked feature's tabs, and the operator's comments
 /// to the agent that owns it. State is `FeaturesModel` over the project's `ProjectDocsNavigation`.
 struct FeaturesPage: View {
     let project: RootProject

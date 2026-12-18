@@ -29,8 +29,11 @@ struct OrchestratoriOSApp: App {
 }
 
 /// Cross-cutting state for the iOS app:
-///   - `link`: the one `LinkClient` to the paired Mac (same Wi-Fi only, no
-///     server). Connected while paired; reconnects on foreground.
+///   - `link`: the one `LinkClient` to the paired Mac (same Wi-Fi, or the
+///     user's tailnet through `tailnet`; no server). Connected while paired;
+///     reconnects on foreground.
+///   - `tailnet`: Away from home, the embedded Tailscale node `link` dials
+///     the Mac through when it isn't on the local network.
 ///   - `vaultVM`: shared `PasswordManagerViewModel` (vault state, CRUD),
 ///     syncing through the link.
 ///   - `alarmSync`: AlarmKit reconciler — answers the Mac's `alarm/apply`
@@ -44,7 +47,9 @@ final class AppState: ObservableObject {
     let vaultVM = PasswordManagerViewModel()
     let alarmSync = PhoneAlarmSync()
     let link = LinkClient()
+    let tailnet = TailnetAccess()
     private var onlineTask: Task<Void, Never>?
+    private var configTask: Task<Void, Never>?
 
     static weak var current: AppState?
 
@@ -63,8 +68,20 @@ final class AppState: ObservableObject {
                 await self.vaultVM.pullFromLink()
             }
         }
+        // The Mac's tailnet address, whenever it tells us a new one, is
+        // kept with the pairing for the next launch.
+        let changes = link.configChanges
+        configTask = Task {
+            for await config in changes {
+                LinkPairingStorage.save(config)
+            }
+        }
+        let engine = tailnet.engine
         if let config {
-            Task { await link.connect(config) }
+            Task { [link] in
+                await link.setRemoteRoute { remote in await engine.route(remote) }
+                await link.connect(config)
+            }
             BackgroundSync.schedule()
         }
     }
@@ -72,6 +89,8 @@ final class AppState: ObservableObject {
     /// Store a scanned pairing and connect. True once the Mac accepted the
     /// hello; on failure the pairing is dropped again so the user can rescan.
     func adoptPairing(_ config: LinkClient.Config) async -> Result<Void, LinkError> {
+        let engine = tailnet.engine
+        await link.setRemoteRoute { remote in await engine.route(remote) }
         guard LinkPairingStorage.save(config) else {
             return .failure(LinkError(code: "keychain", message: "Couldn't save the pairing to the Keychain. Try again."))
         }
@@ -110,6 +129,7 @@ final class AppState: ObservableObject {
         case .active:
             vaultVM.handleAppDidBecomeActive()
             guard isPaired else { return }
+            tailnet.becameActive()
             Task {
                 if await link.connected {
                     await alarmSync.syncFromMac()

@@ -9,7 +9,9 @@ public protocol VaultSyncChannel: AnyObject, Sendable {
     func vaultUpsert(_ entry: EncryptedVaultEntry) async throws -> VaultRevResult
     func vaultDelete(id: String) async throws -> VaultRevResult
     func getSalt() async throws -> VaultSaltResult
-    func setSalt(_ salt: String, baseRev: Int64?) async throws -> VaultRevResult
+    /// Set the vault's salt and its published generation-2 key (nil: a
+    /// generation-1 vault). Sends `salt_updated` to the other devices.
+    func setSalt(_ salt: String, baseRev: Int64?, keyring: VaultKeyringInfo?) async throws -> VaultRevResult
     /// Attachments (files on entries), same rev counter and semantics.
     func attachmentList(sinceRev: Int64?) async throws -> VaultAttachmentListResult
     func attachmentPut(_ chunk: VaultAttachmentPutRequest) async throws -> VaultAttachmentPutResult

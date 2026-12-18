@@ -3,6 +3,11 @@ import Foundation
 
 /// FSEvents on one folder, debounced: `handler` runs on the watcher's queue
 /// once the folder has been quiet for `debounce` seconds.
+///
+/// `start` and `stop` only queue the work: starting and stopping a stream
+/// are synchronous calls to `fseventsd`, which take seconds when it is
+/// busy, and `ProjectDocsStore` calls them on main. A queued block holds
+/// the watcher, so it outlives its stream. Knowledge: `fsevents-calls-block-main`.
 final class DocsFolderWatcher: @unchecked Sendable {
     private let folder: URL
     private let debounce: TimeInterval
@@ -27,7 +32,7 @@ final class DocsFolderWatcher: @unchecked Sendable {
     }
 
     func start() {
-        queue.sync {
+        queue.async { [self] in
             guard stream == nil else { return }
             var context = FSEventStreamContext(version: 0, info: Unmanaged.passUnretained(self).toOpaque(),
                                                retain: nil, release: nil, copyDescription: nil)
@@ -49,7 +54,7 @@ final class DocsFolderWatcher: @unchecked Sendable {
     }
 
     func stop() {
-        queue.sync {
+        queue.async { [self] in
             pending?.cancel()
             pending = nil
             guard let stream else { return }

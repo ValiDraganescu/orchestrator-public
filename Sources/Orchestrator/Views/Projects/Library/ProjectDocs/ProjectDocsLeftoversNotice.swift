@@ -57,7 +57,7 @@ struct DocsLeftoversView: View {
                             group("Import the old index (remove the line @\(legacy)/knowledge/INDEX.md; the app puts the index in every agent's prompt):", leftovers.imports)
                         }
                         if let skill = leftovers.supervisorSkill {
-                            group("The project's own supervisor skill, replaced by the bundled orc-supervisor and Library ▸ Features:",
+                            group("The project's own supervisor skill, replaced by the bundled orc-supervisor and the Features tool window:",
                                   ["\(skill.path)/ (\(skill.trackedFiles) tracked file\(skill.trackedFiles == 1 ? "" : "s"))"]
                                     + leftovers.skillMentions.map { "named in \($0.path):\($0.lines.prefix(4).map(String.init).joined(separator: ","))" })
                         } else if !leftovers.skillMentions.isEmpty {

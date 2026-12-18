@@ -25,7 +25,7 @@ struct PromptQueueMenuItem: View {
 
     /// The agent showing in the Projects tab, if one is.
     private var selectedAgent: TerminalSession? {
-        guard state.currentTab == .projects, state.selectedLibraryItem == nil,
+        guard state.currentTab == .projects,
               let id = state.selectedSessionID, let session = store.findSession(id),
               session.isClaudeTerminal, !session.isExternal else { return nil }
         return session

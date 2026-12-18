@@ -44,46 +44,60 @@ public enum DefaultSkillsSync {
         shippedHashes: Set<String> = DefaultSkills.shippedHashes,
         overwriteEdited: Bool = false
     ) -> Outcome {
-        let fm = FileManager.default
         var outcome = Outcome()
         let skillsDir = (projectRoot as NSString).appendingPathComponent(".claude/skills")
         for skill in skills {
             let skillDir = (skillsDir as NSString).appendingPathComponent(skill.name)
-            for entry in skill.files {
-                let file = (skillDir as NSString).appendingPathComponent(entry.relativePath)
-                let exists = fm.fileExists(atPath: file)
-                if exists {
-                    // An unreadable file is treated as the user's: never clobber what we can't compare.
-                    guard let current = try? Data(contentsOf: URL(fileURLWithPath: file)) else {
-                        outcome.keptEdited.append(file)
-                        continue
-                    }
-                    if current == entry.content { continue }
-                    if !overwriteEdited, !shippedHashes.contains(blobHash(current)) {
-                        outcome.keptEdited.append(file)
-                        continue
-                    }
-                }
-                do {
-                    try fm.createDirectory(atPath: (file as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
-                    // Raw bytes: skill files may be binary (orc-app-store-screenshots' mockup.png).
-                    try entry.content.write(to: URL(fileURLWithPath: file), options: .atomic)
-                    if entry.isExecutable {
-                        try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file)
-                    }
-                    if exists { outcome.updated.append(file) } else { outcome.added.append(file) }
-                } catch {
-                    Log.info("DefaultSkillsSync: write \(file) failed: \(error)")
-                }
-            }
+            syncFiles(skill.files, into: skillDir, shippedHashes: shippedHashes, overwriteEdited: overwriteEdited, outcome: &outcome)
             removeDropped(in: skillDir, keeping: Set(skill.files.map(\.relativePath)), shippedHashes: shippedHashes, outcome: &outcome)
         }
         return outcome
     }
 
+    /// The per-file rule above for `files` under `dir` (their paths are
+    /// relative to it). Also used for the video workspace (`VideoWorkspaceFiles`).
+    static func syncFiles(_ files: [DefaultSkills.File], into dir: String, shippedHashes: Set<String>,
+                          overwriteEdited: Bool = false, outcome: inout Outcome) {
+        let fm = FileManager.default
+        for entry in files {
+            let file = (dir as NSString).appendingPathComponent(entry.relativePath)
+            let exists = fm.fileExists(atPath: file)
+            if exists {
+                // An unreadable file is treated as the user's: never clobber what we can't compare.
+                guard let current = try? Data(contentsOf: URL(fileURLWithPath: file)) else {
+                    outcome.keptEdited.append(file)
+                    continue
+                }
+                if current == entry.content {
+                    // Same bytes; a lost exec bit is put back.
+                    if entry.isExecutable, !fm.isExecutableFile(atPath: file) {
+                        try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file)
+                    }
+                    continue
+                }
+                if !overwriteEdited, !shippedHashes.contains(blobHash(current)) {
+                    outcome.keptEdited.append(file)
+                    continue
+                }
+            }
+            do {
+                try fm.createDirectory(atPath: (file as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+                // Raw bytes: skill files may be binary (orc-app-store-screenshots' mockup.png).
+                try entry.content.write(to: URL(fileURLWithPath: file), options: .atomic)
+                if entry.isExecutable {
+                    try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file)
+                }
+                if exists { outcome.updated.append(file) } else { outcome.added.append(file) }
+            } catch {
+                Log.info("DefaultSkillsSync: write \(file) failed: \(error)")
+            }
+        }
+    }
+
     /// Deletes the files under `skillDir` that the bundled skill no longer
     /// has, when their content is a shipped version (so nobody edited them).
-    private static func removeDropped(in skillDir: String, keeping bundled: Set<String>, shippedHashes: Set<String>, outcome: inout Outcome) {
+    /// `bundled` paths are relative to `skillDir`.
+    static func removeDropped(in skillDir: String, keeping bundled: Set<String>, shippedHashes: Set<String>, outcome: inout Outcome) {
         let fm = FileManager.default
         guard let walker = fm.enumerator(atPath: skillDir) else { return }
         for case let relative as String in walker {

@@ -36,7 +36,7 @@ Plain text, concrete:
 - **Not confirmed**: anything you believe but didn't prove.
 - **The fix**: what you'd change, and what it touches.
 
-Answer only what was asked. Don't open an Issues tracker entry, a feature or a pull request unless the user asks.
+Answer only what was asked. Don't open a feature or a pull request unless the user asks.
 
 ## 4. Fix, when the user asks
 

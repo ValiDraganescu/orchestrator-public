@@ -83,11 +83,11 @@ final class WallpaperWindow: NSWindow {
         every = paced ? max(1, Int((1.0 / Double(fps) / refresh).rounded())) : 1
         let f = paced ? Float((1 / refresh).rounded()) : Float(fps)
         link?.preferredFrameRateRange = CAFrameRateRange(minimum: f, maximum: f, preferred: f)
-        // A desktop of which next to nothing shows is drawn only a few times a second, by a timer: every frame put
-        // on a screen costs about the same, whatever is in it.
+        // A desktop of which next to nothing shows stands still (`slow` 0): every frame put on a screen costs about
+        // the same, whatever is in it, and a strip of it moving a few times a second only looks broken.
         running = on
         // (a film on this screen: nothing is drawn, and the film stands still while next to nothing of it shows)
-        film?.setPlaying(on && (slow ?? 30) > 1)
+        film?.setPlaying(on && slow == nil)
         filmComing?.setPlaying(on)
         // (nor is anything drawn while the first film is on its way: the scene need not even be built)
         let live = on && film == nil && !(filmComing != nil && drawn == 0)
@@ -97,7 +97,8 @@ final class WallpaperWindow: NSWindow {
         if slowly != pace {
             pace = slowly
             timer?.invalidate()
-            timer = slowly.map { rate in
+            timer = slowly.flatMap { rate in
+                guard rate > 0 else { return nil }      // (0: not drawn at all)
                 let t = Timer(timeInterval: 1 / rate, repeats: true) { [weak self] _ in
                     guard let self else { return }
                     self.onFrame?(self, CACurrentMediaTime() + self.refresh)
@@ -112,7 +113,7 @@ final class WallpaperWindow: NSWindow {
     /// The film this screen shows in place of the live picture, the one about to take its place, and what was
     /// chosen for the scene when the one showing was made.
     var film: FilmShow?, filmComing: FilmShow?, filmSettings: String?
-    var slow: Double?                  // frames a second while next to nothing of the desktop shows (nil: the usual)
+    var slow: Double?                  // frames a second while next to nothing of the desktop shows: 0, it stands still (nil: the usual)
     private var pace: Double?, timer: Timer?
     /// The windows lying over this screen's desktop at the last look (in its pixels), how many looks they have stayed
     /// as they are, and from that the parts of the desktop that show (nil: all of it is drawn).

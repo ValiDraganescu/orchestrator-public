@@ -22,7 +22,7 @@ Code intelligence for the file viewer's editor, one per worktree: the language s
 - `ServerCatalog`: the servers and exact pins (mason-registry's recipes): typescript-language-server 6.0.3 + typescript 6.0.3 (TypeScript 7 dropped `lib/tsserver.js`; the worktree's own `node_modules/typescript` is used when it has one), pyright 1.1.414, vscode-langservers-extracted 4.10.0 (CSS, HTML, JSON), yaml-language-server 1.25.0, bash-language-server 5.8.1, dockerfile-language-server-nodejs 0.15.0; sourcekit-lsp (PATH, then `xcrun --find`), rust-analyzer, gopls from the machine. SQL, TOML and Markdown have none (index / words only).
 - `ServerInstaller`: npm servers install on first need into `code-intel/servers/<packages>/` with pnpm (npm when there is none), `--save-exact --ignore-scripts`, one install per package set however many worktrees ask; `installed.json` marks it done. `CodeIntelSettings.autoInstall` (`UserDefaults` `codeIntel.autoInstallServers`, on; the status popover's checkbox) turns it off.
 - `Toolchain`: the login shell's PATH (`Shell.loginShellPATH`, resolved off main) plus nix / cargo / go folders, the newest Node under `~/.nvm` first on PATH (servers want ≥ 22, whatever a project's `.nvmrc` says), Orchestrator's own `ORCHESTRATOR_*` / `CLAUDE_CODE_*` variables removed.
-- File changes on disk (`FileEventStream`, file-level FSEvents) go to ready servers as `workspace/didChangeWatchedFiles`, except files open in an editor.
+- File changes on disk (`FileEventStream`, a `CheckoutWatcher` subscription: Core, `CheckoutWatch/CLAUDE.md`; nothing git ignores is watched) go to ready servers as `workspace/didChangeWatchedFiles`, except files open in an editor.
 
 ## The index (`Index/SymbolIndex`)
 

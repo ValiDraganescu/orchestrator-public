@@ -3,10 +3,10 @@ import OrchestratorCore
 
 /// One checkout's pending git changes, for the Files sidebar: the Changes
 /// list and the tree's git marks. Owned by `ProjectWorkspaceUI` (one per
-/// checkout) and refreshed while Files mode shows: on every FSEvents change
-/// under the checkout (edits, and `.git` itself on stage / commit /
-/// checkout) plus a slow poll for what FSEvents can't see (a worktree's
-/// index lives in the main repo's `.git`).
+/// checkout) and refreshed while Files mode shows: on every change under the
+/// checkout that git doesn't ignore and on its git dir's `index` / `HEAD`
+/// (`CheckoutWatcher`; `.git` itself isn't watched), plus a slow poll for
+/// the rest (refs moved by a fetch, an ignore rule changed).
 @MainActor
 final class GitChangesModel: ObservableObject {
     let checkout: String
@@ -43,7 +43,10 @@ final class GitChangesModel: ObservableObject {
     func startWatching() {
         guard watcher == nil else { return }
         refresh()
-        watcher = DirectoryEventStream(path: checkout, latency: 0.5) { [weak self] _, _ in
+        // Every file outside what git ignores (an ignored file is never in
+        // git status), plus the git dir's index and HEAD (stage, commit,
+        // checkout; `.git` itself is not watched).
+        watcher = DirectoryEventStream(path: checkout, interest: WatchInterest(spineFiles: .all, gitState: true)) { [weak self] _, _ in
             self?.refresh()
         }
         poll = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in

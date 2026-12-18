@@ -11,10 +11,12 @@ enum SettingsTab: String, Hashable {
     case notifications
     case claudeProfiles = "claude_profiles"
     case grokProfiles = "grok_profiles"
+    case localModels = "local_models"
     case pullRequests = "pull_requests"
     case iphone
     case browserExtension = "browser_extension"
     case security
+    case video
     case doctor
 
     static let storageKey = "settingsTab"
@@ -43,6 +45,9 @@ struct SettingsView: View {
             GrokProfilesSettings()
                 .tabItem { Label("Grok Profiles", systemImage: "person.2.circle") }
                 .tag(SettingsTab.grokProfiles)
+            LocalModelsSettings()
+                .tabItem { Label("Local Models", systemImage: "cpu") }
+                .tag(SettingsTab.localModels)
             PullRequestSettings()
                 .tabItem { Label("Pull Requests", systemImage: "arrow.triangle.pull") }
                 .tag(SettingsTab.pullRequests)
@@ -55,6 +60,11 @@ struct SettingsView: View {
             SecuritySettingsPane()
                 .tabItem { Label("Security", systemImage: "shield") }
                 .tag(SettingsTab.security)
+            if AppFeature.video.isAvailable {
+                VideoSettings()
+                    .tabItem { Label("Video", systemImage: "film") }
+                    .tag(SettingsTab.video)
+            }
             DoctorSettings()
                 .tabItem { Label("Doctor", systemImage: "stethoscope") }
                 .tag(SettingsTab.doctor)

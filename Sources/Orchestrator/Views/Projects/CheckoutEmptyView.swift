@@ -175,7 +175,7 @@ struct CheckoutEmptyView: View {
                 Label("Copy Path", systemImage: "doc.on.doc")
             }
             Button {
-                state.treemapVisible = true
+                state.openToolWindow = .treemap
             } label: {
                 Label("Treemap", systemImage: "rectangle.3.group")
             }

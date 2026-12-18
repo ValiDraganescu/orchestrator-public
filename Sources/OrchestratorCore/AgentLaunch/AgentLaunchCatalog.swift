@@ -66,7 +66,7 @@ public enum AgentLaunchCatalog {
 
     public static func models(_ engine: AgentEngine) -> [String] {
         switch engine {
-        case .claude: return ["opus", "sonnet", "haiku", "fable"]
+        case .claude: return ["opus", "sonnet", "haiku", "fable"] + LocalModels.all().map(\.name)
         case .grok: return ["grok-4.7", "grok-4.7-build-fast", "grok-4.6", "grok-4.5"]
         }
     }
@@ -76,6 +76,9 @@ public enum AgentLaunchCatalog {
     public static func efforts(_ engine: AgentEngine, model: String? = nil) -> [String] {
         switch engine {
         case .claude:
+            // A local model's thinking is set when its server starts: the
+            // server's levels when the app starts it, else no effort.
+            if let local = LocalModels.named(model) { return local.isManaged ? LocalModels.efforts : [] }
             return ["low", "medium", "high", "xhigh", "max"]
         case .grok:
             if model == "grok-4.5" { return ["low", "medium", "high"] }
@@ -127,8 +130,9 @@ public enum AgentLaunchCatalog {
     /// to `grok-4.5` from `xhigh`) becomes the engine's default effort.
     public static func fitted(_ config: AgentLaunchConfig) -> AgentLaunchConfig {
         var out = config.normalized
+        if efforts(out.engine, model: out.model).isEmpty { out.effort = nil }
         if let effort = out.effort, !efforts(out.engine, model: out.model).contains(effort),
-           efforts(out.engine).contains(effort) {
+           efforts(out.engine).contains(effort) || LocalModels.efforts.contains(effort) {
             out.effort = defaults(out.engine).effort
         }
         return out

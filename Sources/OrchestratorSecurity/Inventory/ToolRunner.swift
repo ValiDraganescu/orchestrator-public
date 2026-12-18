@@ -62,7 +62,13 @@ public struct ToolRunner: Sendable {
     /// checkout), and two sharing a stdout file read each other's output (a
     /// lockfile missing from a delta's base reads as every package in it
     /// brought in). A successful run's log goes; a failure's stays.
-    public func run(_ executable: String, _ arguments: [String], label: String, timeout: TimeInterval) async throws -> Output {
+    /// `probe`: the run asks a question whose "no" is a non-zero exit
+    /// (`check-ignore` with nothing ignored, `merge-base` with no common
+    /// history, a file missing at a commit), so its log goes too unless it
+    /// timed out. Without it, every periodic branch delta left logs behind
+    /// (201,760 files on 2026-12-14; knowledge `fsevents-calls-block-main`).
+    public func run(_ executable: String, _ arguments: [String], label: String, timeout: TimeInterval,
+                    probe: Bool = false) async throws -> Output {
         let stamp = Int(Date().timeIntervalSince1970 * 1000)
         let safeLabel = String(label.map { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" ? $0 : "_" })
         let name = "\(safeLabel)-\(stamp)-\(UUID().uuidString.prefix(8))"
@@ -73,7 +79,7 @@ public struct ToolRunner: Sendable {
                                                   log: log, stdout: stdout, timeout: timeout)
         let data = FileManager.default.contents(atPath: stdout) ?? Data()
         let output = Output(status: outcome.status, timedOut: outcome.timedOut, stdout: data, logTail: outcome.logTail)
-        if output.ok { try? FileManager.default.removeItem(atPath: log) }
+        if output.ok || (probe && !output.timedOut) { try? FileManager.default.removeItem(atPath: log) }
         return output
     }
 }

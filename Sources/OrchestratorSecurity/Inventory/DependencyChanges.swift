@@ -163,7 +163,7 @@ public enum DependencyChanges {
     /// `ToolRunner` has no way to feed: one path per line, unquoted.)
     static func ignoredPaths(_ runner: ToolRunner, _ git: String, _ top: String, _ paths: [String]) async -> Set<String> {
         guard !paths.isEmpty,
-              let out = try? await runner.run(git, ["-C", top, "-c", "core.quotePath=false", "check-ignore", "--"] + paths, label: "git-check-ignore", timeout: 60),
+              let out = try? await runner.run(git, ["-C", top, "-c", "core.quotePath=false", "check-ignore", "--"] + paths, label: "git-check-ignore", timeout: 60, probe: true),
               !out.timedOut, out.status == 0 || out.status == 1
         else { return [] }
         return Set(out.text.split(separator: "\n").map(String.init))

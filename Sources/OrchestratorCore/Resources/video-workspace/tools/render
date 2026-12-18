@@ -1,0 +1,59 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["numpy", "pillow"]
+# ///
+"""Make the video from a project's edit.json: render PROJECT [--draft] [--scene NAME]
+
+--draft is small and quick (1280 wide), for checking. --scene: that scene alone. Writes
+projects/<name>/renders/<name>[-<scene>][-draft].mp4 and prints its path. The picture and the mix are the app's
+engine (`$ORCHESTRATOR_BIN video render`), the same drawing the Video tab plays, so the file looks as the tab
+shows it; then the sound is set to `loudness`. The picture is made in parts kept in cache/render/<name>/ (one
+per scene, long stretches cut at clips): a render makes again only the parts a change shows in."""
+import argparse, json, os, re, sys, lib
+p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+p.add_argument("project"); p.add_argument("--draft", action="store_true"); p.add_argument("--scene")
+o = p.parse_args()
+d, edit = lib.load_edit(o.project); SR = 48000
+orc = lib.engine() or lib.die("the app's video engine is missing (`$ORCHESTRATOR_BIN video`): run this from the Video tab's agent terminal")
+if o.scene and o.scene not in edit.get("scenes", []): lib.die(f"no scene {o.scene!r}" + (f" (scenes: {', '.join(edit['scenes'])})" if edit.get("scenes") else " (the video has no scenes)"))
+out = d / "renders"; out.mkdir(exist_ok=True); name = d.name + (f"-{o.scene}" if o.scene else "") + ("-draft" if o.draft else "")
+final = out / f"{name}.mp4"
+sound, listing = out / f".{name}.sound.m4a", out / f".{name}.parts.txt"
+r = lib.run([orc, "video", "parts", d / "edit.json", "--cache", lib.CACHE / "render" / d.name, "--sound", sound]
+            + (["--width", "1280"] if o.draft else []) + (["--scene", o.scene] if o.scene else []))
+lines = r.stdout.splitlines(); made = json.loads(lines[-1])
+for line in lines[:-1]:
+    if line.startswith(("warning", "part:")): print(line)
+# The parts one after another, copied as they are (ffmpeg's concat writes one plain stream; see
+# OrchestratorVideo's VideoSegments). Parts made by another build of the engine may differ in their encoder
+# settings: then they are encoded again, at a high bitrate.
+listing.write_text("".join("file '" + p.replace("'", "'\\''") + "'\n" for p in made["parts"]))
+settings = {json.dumps([s.get(k) for k in ("width", "height", "profile", "pix_fmt", "r_frame_rate")]) + lib.run(
+    [lib._bin("ffprobe"), "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=extradata_hash", "-show_data_hash", "SHA256",
+     "-of", "csv=p=0", p]).stdout.strip() for p in made["parts"] for s in lib.probe(p)["streams"][:1]}
+video = ["-c:v", "copy"] if len(settings) == 1 else ["-c:v", "h264_videotoolbox", "-b:v", "20M"]
+if len(settings) > 1: print("the parts were made by different builds of the engine: encoding them again")
+length = made["length"]
+try:
+    if made["sound"]:
+        goal = edit.get("loudness", -16); base = f"loudnorm=I={goal}:TP=-1.5:LRA=11"
+        m = json.loads(re.findall(r"\{[^{}]*\}", lib.ffmpeg_log("-i", sound, "-af", base + ":print_format=json", "-f", "null", "-"))[-1])
+        even = f"{base}:measured_I={m['input_i']}:measured_TP={m['input_tp']}:measured_LRA={m['input_lra']}:measured_thresh={m['input_thresh']}:offset={m['target_offset']}:linear=true"
+        # The sound may end before the picture (the last layers are silent): pad it to the picture's length.
+        lib.ffmpeg("-f", "concat", "-safe", "0", "-i", listing, "-i", sound, "-map", "0:v", "-map", "1:a", *video, "-af", f"{even},apad",
+                   "-t", f"{length:.3f}", "-ar", SR, "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", final)
+    else:
+        lib.ffmpeg("-f", "concat", "-safe", "0", "-i", listing, "-map", "0:v", *video, "-t", f"{length:.3f}", "-movflags", "+faststart", final)
+finally:
+    listing.unlink(missing_ok=True); sound.unlink(missing_ok=True)
+print(f"parts: {made['made']} made, {made['kept']} kept from an earlier render, in {made['seconds']} s")
+if o.scene: print(final); sys.exit()
+# The credits the video's description needs (stock media, tools/stock): beside the file.
+text, missing = lib.credits_text(d, edit)
+if text: (out / f"{name}-credits.txt").write_text(text + "\n"); print(f"credits: {out / f'{name}-credits.txt'} (put them in the video or its description)")
+for m in missing: print(f"warning: {m} has no record of where it came from (tools/stock note)")
+total = sum(lib.duration(s) for s in edit["sources"].values())
+m = lib.edit_map(d)
+print(f"{final}\n{lib.clock(length)} from {lib.clock(total)} of footage, {len(m['clips'])} clips, {len(m['layers'])} layers"
+      + (f", {len(m['scenes'])} scenes" if m["scenes"] else ""))

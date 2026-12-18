@@ -14,7 +14,7 @@ public struct IssueMessage: Sendable, Equatable {
     public let body: String
 }
 
-/// One `## <id>: <title>` block of a `resolved-issues.md`: the tracker's, or a feature's.
+/// One `## <id>: <title>` block of a feature's `resolved-issues.md`.
 public struct IssueThread: Sendable, Equatable, Identifiable {
     /// The part before the colon, lower case; a heading without one gives the slug of its text.
     public let id: String

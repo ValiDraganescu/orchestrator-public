@@ -7,10 +7,38 @@ struct VaultHeader: Codable {
     static let headerSize = 512  // Current header size (v2+)
     static let legacyHeaderSize = 256  // v1 header size
     static let currentVersion = 3  // Bumped for headerHMAC integrity field (PRD_21 TASK_2)
+    /// A generation-2 vault (`VaultKeys`): `kdf` is the key encryption key's
+    /// Argon2 parameters, `keyring` the wrapped random vault key, `legacy`
+    /// the generation-1 parameters it switched from. No verification token
+    /// (the wrapped key's tag checks the password), and the header HMAC key
+    /// comes from the KEK (`VaultKeyring.headerHMACKey`). Builds before it
+    /// read a v4 header as tampered, so they refuse to open the vault rather
+    /// than misread it.
+    static let keyedVersion = 4
     static let verificationPlaintext = "VALENTINEOS_VAULT_VERIFICATION_v1"
+
+    /// The wrapped vault key of a v4 header.
+    struct Keyring: Codable, Equatable {
+        /// Random id shared by every device holding this key.
+        let id: String
+        /// base64 AES-256-GCM(KEK, vault key) (`VaultKeyring.wrap`).
+        let wrapped: String
+    }
+
+    /// The generation-1 Argon2 parameters (same salt) a v4 vault switched
+    /// from, so it can derive the old key: to open values sealed before the
+    /// switch until `until`, and to switch back.
+    struct Legacy: Codable, Equatable {
+        let iterations: UInt32
+        let memory: UInt32
+        let parallelism: UInt32
+        let until: Date
+    }
 
     let version: Int
     let kdf: VaultCrypto.KDFParameters
+    var keyring: Keyring?
+    var legacy: Legacy?
     /// Encrypted verification token (base64) - used to verify password on unlock
     var verificationToken: String?
     /// Vault-level high-water rev — the largest server Rev observed by any
@@ -30,13 +58,17 @@ struct VaultHeader: Codable {
         kdf: VaultCrypto.KDFParameters = VaultCrypto.KDFParameters(),
         verificationToken: String? = nil,
         lastSeenRev: Int64? = nil,
-        headerHMAC: String? = nil
+        headerHMAC: String? = nil,
+        keyring: Keyring? = nil,
+        legacy: Legacy? = nil
     ) {
         self.version = version
         self.kdf = kdf
         self.verificationToken = verificationToken
         self.lastSeenRev = lastSeenRev
         self.headerHMAC = headerHMAC
+        self.keyring = keyring
+        self.legacy = legacy
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -45,7 +77,12 @@ struct VaultHeader: Codable {
         case verificationToken
         case lastSeenRev
         case headerHMAC
+        case keyring
+        case legacy
     }
+
+    /// The key generation this header's vault is sealed under.
+    var generation: VaultKeys.Generation { keyring == nil ? .cbc : .gcm }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -56,6 +93,8 @@ struct VaultHeader: Codable {
         self.lastSeenRev = try container.decodeIfPresent(Int64.self, forKey: .lastSeenRev)
         // Pre-PRD_21 headers omit headerHMAC entirely — decode as nil.
         self.headerHMAC = try container.decodeIfPresent(String.self, forKey: .headerHMAC)
+        self.keyring = try container.decodeIfPresent(Keyring.self, forKey: .keyring)
+        self.legacy = try container.decodeIfPresent(Legacy.self, forKey: .legacy)
     }
 
     /// Always emit `lastSeenRev` (as JSON `null` when nil) so the field is
@@ -73,6 +112,9 @@ struct VaultHeader: Codable {
             try container.encodeNil(forKey: .lastSeenRev)
         }
         try container.encodeIfPresent(headerHMAC, forKey: .headerHMAC)
+        // Omitted when nil, so a v3 header's bytes (and HMAC) are unchanged.
+        try container.encodeIfPresent(keyring, forKey: .keyring)
+        try container.encodeIfPresent(legacy, forKey: .legacy)
     }
 
     /// Parse header from file data

@@ -130,6 +130,12 @@ struct PasswordsLiveEntryDetail: View {
                         isNew: false
                     )
                 }
+                FilledIconButton(symbol: "plus.square.on.square", help: "Duplicate") {
+                    // A new entry, saved only from the sheet: Cancel leaves nothing behind.
+                    let copy = PasswordEntry(kind: entry.kind, icon: entry.icon)
+                    pwSelection.entryEditTarget = EntryEditTarget(
+                        id: copy.id, entry: copy, isNew: true, duplicateOf: entry)
+                }
                 FilledIconButton(symbol: "trash", help: "Delete", tint: .red) {
                     showDeleteConfirm = true
                 }

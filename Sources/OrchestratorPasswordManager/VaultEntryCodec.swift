@@ -9,7 +9,9 @@ import OrchestratorCore
 ///
 /// Local secret fields (password, TOTP secret, notes) are already sealed
 /// with the same vault key and the same cipher the wire uses, so they cross
-/// verbatim in both directions: sync never decrypts them. Index fields
+/// verbatim in both directions: sync never decrypts them (except one that
+/// arrives in the previous key generation's format, re-sealed on the way
+/// in, `VaultKeys.resealed`). Index fields
 /// (title, username, url) are plaintext locally and encrypted here. Custom
 /// fields travel as ONE encrypted JSON array per entry, so their values are
 /// decrypted transiently while that array is built or split.
@@ -41,7 +43,7 @@ enum VaultEntryCodec {
     /// space back out. A typed `encryptionFailed` error path is a follow-up
     /// — surfacing it as a server rejection is tolerable since the caller is
     /// fire-and-forget.
-    static func encryptForUpload(_ entry: PasswordEntry, fields: [CustomField], key: Data) -> EncryptedVaultEntry {
+    static func encryptForUpload(_ entry: PasswordEntry, fields: [CustomField], key: VaultKeys) -> EncryptedVaultEntry {
         let formatter = ISO8601DateFormatter()
         let titleEnc = VaultDatabase.encryptField(entry.title.isEmpty ? " " : entry.title, key: key) ?? ""
         // Required non-empty on the wire: an entry without a password sends
@@ -84,7 +86,7 @@ enum VaultEntryCodec {
     /// Decrypt an `EncryptedVaultEntry` from the link into a local entry +
     /// custom-field list. Returns nil for any entry that fails to decrypt
     /// (mismatched key, corrupted data) — the caller logs and skips it.
-    static func decryptFromServer(_ wire: EncryptedVaultEntry, key: Data) -> (entry: PasswordEntry, fields: [CustomField])? {
+    static func decryptFromServer(_ wire: EncryptedVaultEntry, key: VaultKeys) -> (entry: PasswordEntry, fields: [CustomField])? {
         guard let titleDec = VaultDatabase.decryptField(wire.titleEncrypted, key: key) else { return nil }
         let usernameDec = wire.usernameEncrypted.flatMap { VaultDatabase.decryptField($0, key: key) } ?? ""
         let urlDec = wire.urlEncrypted.flatMap { VaultDatabase.decryptField($0, key: key) } ?? ""
@@ -96,7 +98,10 @@ enum VaultEntryCodec {
                   VaultDatabase.decryptField(wire.passwordEncrypted, key: key).map({ $0 != " " && !$0.isEmpty }) == true else {
                 return nil
             }
-            return wire.passwordEncrypted
+            // A value from a device still on the previous key generation is
+            // re-sealed in this vault's format, so nothing local depends on
+            // the old key once its window closes.
+            return key.resealed(wire.passwordEncrypted)
         }()
         let titleClean = titleDec == " " ? "" : titleDec
 
@@ -113,8 +118,8 @@ enum VaultEntryCodec {
             username: usernameDec,
             passwordSealed: passwordSealed,
             url: urlDec,
-            notesSealed: PasswordEntry.nonEmpty(wire.notesEncrypted),
-            totpSecretSealed: PasswordEntry.nonEmpty(wire.totpSecretEncrypted),
+            notesSealed: PasswordEntry.nonEmpty(wire.notesEncrypted).flatMap { key.resealed($0) },
+            totpSecretSealed: PasswordEntry.nonEmpty(wire.totpSecretEncrypted).flatMap { key.resealed($0) },
             totpPeriod: wire.totpPeriod ?? 30,
             totpDigits: wire.totpDigits ?? 6,
             icon: nil,
@@ -139,7 +144,7 @@ enum VaultEntryCodec {
     /// for inclusion in `custom_fields_json_encrypted`. Returns nil for an
     /// empty list so the wire field stays absent rather than being
     /// `"[]"`-encrypted.
-    private static func encodeCustomFieldsJSON(_ fields: [CustomField], key: Data) -> String? {
+    private static func encodeCustomFieldsJSON(_ fields: [CustomField], key: VaultKeys) -> String? {
         let live = fields.filter { !$0.isDeleted }
         guard !live.isEmpty else { return nil }
         let formatter = ISO8601DateFormatter()
@@ -162,7 +167,7 @@ enum VaultEntryCodec {
         return s
     }
 
-    private static func decodeCustomFieldsJSON(_ json: String, entryID: String, key vaultKey: Data) -> [CustomField]? {
+    private static func decodeCustomFieldsJSON(_ json: String, entryID: String, key vaultKey: VaultKeys) -> [CustomField]? {
         guard let data = json.data(using: .utf8),
               let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
             return nil

@@ -2,7 +2,7 @@ import AppKit
 import OrchestratorProjectDocs
 import SwiftUI
 
-/// What a feature, a knowledge document or an issue drops into a terminal when its row is
+/// What a feature or a knowledge document drops into a terminal when its row is
 /// dragged there: its name and the absolute path of its file, as text the operator goes on
 /// typing after ("read feature “Homework check” (/…/feature.md) and …"). The terminal pastes
 /// dragged text as it is (`TerminalHostView.performDragOperation`); the path is what lets the
@@ -14,10 +14,6 @@ enum DocsReference {
 
     static func knowledge(title: String, slug: String, docs: URL) -> String {
         "knowledge document “\(title)” (\(KnowledgeBase(docs: docs).folder.appendingPathComponent(slug + ".md").path))"
-    }
-
-    static func issue(id: String, title: String, docs: URL) -> String {
-        "issue \(id) “\(title)” (\(IssueTracker(docs: docs).folder.appendingPathComponent(IssueTracker.threadsFile).path)#\(id.lowercased()))"
     }
 }
 

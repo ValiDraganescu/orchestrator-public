@@ -1,0 +1,22 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["numpy", "pillow"]
+# ///
+"""Look at a video as a labelled contact sheet: frames FILE (--every S | --at S,S,…) [--from S] [--to S] [-o OUT.jpg]
+
+Prints the sheet's path: open it with the Read tool. At most 8 frames a sheet keeps screen text readable."""
+import argparse, lib
+p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+p.add_argument("file"); p.add_argument("--every", type=float); p.add_argument("--at"); p.add_argument("-o")
+p.add_argument("--from", dest="a", type=float, default=0); p.add_argument("--to", dest="b", type=float)
+p.add_argument("--columns", type=int, default=2); p.add_argument("--width", type=int, default=960)
+o = p.parse_args()
+if o.at: ts = [float(t) for t in o.at.split(",")]
+else:
+    end = o.b or lib.duration(o.file); step = o.every or (end - o.a) / 8; ts = []
+    while o.a + len(ts) * step < end: ts.append(o.a + len(ts) * step)
+d = lib.cache_dir(o.file)
+for n in range(0, len(ts), 8):
+    part = ts[n:n + 8]; out = o.o if o.o and len(ts) <= 8 else d / f"frames-{part[0]:.2f}-{part[-1]:.2f}.jpg"
+    print(lib.sheet([(o.file, t, f"{t:.2f}s") for t in part], out, o.columns, o.width))

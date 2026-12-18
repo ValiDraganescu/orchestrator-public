@@ -30,6 +30,10 @@ public enum Worktrees {
         case mergeConflict(String)
         case unsafePath(String)
         case defaultBranchUnset
+        case worktreeLocked(path: String, reason: String)
+        case branchCheckedOutElsewhere(branch: String, path: String)
+        /// Git has let go of the worktree, but its folder is still there.
+        case leftoverFolder(String)
 
         public var errorDescription: String? {
             switch self {
@@ -52,6 +56,12 @@ public enum Worktrees {
                 return "Refusing to remove path that doesn't look like a worktree: \(p)"
             case .defaultBranchUnset:
                 return "Project default branch is unset — set one in Project Settings before cleaning up worktrees"
+            case .worktreeLocked(let path, let reason):
+                return "The worktree is locked\(reason.isEmpty ? "" : " (\(reason))"), so nothing was deleted. Unlock it first: git worktree unlock \"\(path)\""
+            case .branchCheckedOutElsewhere(let branch, let path):
+                return "Branch \(branch) is also checked out at \(path), so nothing was deleted. Switch that checkout to another branch first."
+            case .leftoverFolder(let path):
+                return "The worktree is gone from git, but its folder couldn't be deleted completely. Either a program outside Orchestrator is still writing in it, or it holds files you aren't allowed to delete. Delete what is left by hand: \(path)"
             }
         }
     }
@@ -151,9 +161,11 @@ public enum Worktrees {
     ///   4. checkout the default branch in the main repo, fast-forward via
     ///      pull (best-effort; non-fatal so offline cleanups still work)
     ///   5. `git merge --no-ff <branch>` — refuses on conflict
-    ///   6. `git worktree remove <worktreePath>`
-    ///   7. optionally `git branch -d <branch>` (local)
-    ///   8. optionally `git push origin --delete <branch>` (remote) —
+    ///   6. `beforeRemoval`: the caller stops what runs in the worktree.
+    ///      Only now, so a refused or conflicting merge closes nothing
+    ///   7. remove the worktree (`removeWorktreeFolder`)
+    ///   8. optionally `git branch -d <branch>` (local)
+    ///   9. optionally `git push origin --delete <branch>` (remote) —
     ///      only attempted when `deleteRemoteBranchAfter` is true. The
     ///      caller is responsible for confirming the remote actually has
     ///      the branch (see `hasRemoteBranch`); we still surface a clear
@@ -168,18 +180,17 @@ public enum Worktrees {
         defaultBranch: String?,
         deleteBranchAfter: Bool,
         deleteRemoteBranchAfter: Bool = false,
-        remote: String = "origin"
-    ) throws {
+        remote: String = "origin",
+        beforeRemoval: @Sendable () async -> Void
+    ) async throws {
         // 1. Default branch must be set — refuse silent fallback.
         guard let targetBranch = defaultBranch, !targetBranch.isEmpty else {
             throw WTError.defaultBranchUnset
         }
         try ensureGitRepo(at: repoPath)
-        // Vet the path before merging: refusing after the merge would
+        // Vet the removal before merging: refusing after the merge would
         // leave the branch merged and the worktree still on disk.
-        guard isRemovableWorktreePath(repoPath: repoPath, worktreePath: worktreePath) else {
-            throw WTError.unsafePath(worktreePath)
-        }
+        try checkRemovable(repoPath: repoPath, worktreePath: worktreePath, deletingBranch: nil)
 
         // 2. Clean working tree inside the worktree (uncommitted changes
         //    would be silently lost on `worktree remove`).
@@ -217,28 +228,27 @@ public enum Worktrees {
             throw WTError.mergeConflict(detail)
         }
 
-        // 6. Remove the worktree (path vetted by `isRemovableWorktreePath`
-        //    before anything ran).
-        if isRegisteredWorktree(repoPath: repoPath, path: worktreePath) {
-            let remove = runGit(args: ["worktree", "remove", worktreePath], cwd: repoPath)
-            if remove.exit != 0 {
-                // `--force` covers the case where the worktree dir contains
-                // build artefacts the user generated that aren't tracked.
-                let forced = runGit(args: ["worktree", "remove", "--force", worktreePath], cwd: repoPath)
-                if forced.exit != 0 {
-                    throw WTError.gitFailed(command: "worktree remove", exit: forced.exit, stderr: forced.stderr)
-                }
-            }
-        } else {
-            try removeOrphanedWorktreeFolder(worktreePath)
+        // 6. Stop what still runs in the worktree: a file written while
+        //    the folder is being deleted makes the delete fail.
+        await beforeRemoval()
+
+        // 7. Remove the worktree. Forced: it was clean before the merge, so
+        //    what is left is build output. A folder that won't empty is
+        //    reported last, after the branches are dealt with.
+        var leftover: Error?
+        do {
+            try removeWorktreeFolder(repoPath: repoPath, worktreePath: worktreePath)
+        } catch let error as WTError {
+            guard case .leftoverFolder = error else { throw error }
+            leftover = error
         }
 
-        // 7. Delete local branch (optional).
+        // 8. Delete local branch (optional).
         if deleteBranchAfter {
             _ = runGit(args: ["branch", "-d", branch], cwd: repoPath)
         }
 
-        // 8. Delete remote branch (optional). Only attempt when the user
+        // 9. Delete remote branch (optional). Only attempt when the user
         //    explicitly opted in — we never push without consent. Errors
         //    here surface to the user but the rest of the cleanup has
         //    already succeeded, so this is the last step.
@@ -252,6 +262,7 @@ public enum Worktrees {
                 )
             }
         }
+        if let leftover { throw leftover }
     }
 
     /// Does the remote `remote` currently have a branch named `branch`?
@@ -445,16 +456,17 @@ public enum Worktrees {
     /// point of "delete without merging" is "I don't care about this
     /// work, throw it away."
     ///
+    /// The caller also stops what runs in the worktree first
+    /// (`WorktreeActions.stopWork`); a straggler is waited out here.
+    ///
     /// Steps:
-    ///   1. If the worktree path no longer exists on disk, run
-    ///      `git worktree prune` to clear stale admin entries (otherwise
-    ///      `branch -D` complains the branch is "checked out").
-    ///   2. `git worktree remove --force <path>` — force because we don't
-    ///      care about uncommitted changes here. Treated as best-effort:
-    ///      if the worktree is already gone we still want to try the
-    ///      branch deletion below.
-    ///   3. `git branch -D <branch>` — capital D for force-delete. Throws
-    ///      on failure so the user sees a stale branch instead of
+    ///   1. `checkRemovable`: prune stale admin entries (else `branch -D`
+    ///      complains the branch is "checked out") and refuse a locked
+    ///      worktree or a branch in use elsewhere before touching anything.
+    ///   2. `removeWorktreeFolder`: `git worktree remove --force`, then
+    ///      whatever git left behind.
+    ///   3. `git branch -D <branch>`, even when the folder wouldn't empty.
+    ///      Throws on failure so the user sees a stale branch instead of
     ///      believing the cleanup succeeded. "Branch not found" is the
     ///      one tolerated outcome (already cleaned up out-of-band).
     public static func removeWithoutMerge(
@@ -464,32 +476,17 @@ public enum Worktrees {
     ) throws {
         try ensureGitRepo(at: repoPath)
 
-        // Sanity-check the path. Same guard as mergeAndCleanup — never let
-        // a malformed worktreePath turn into a recursive rm-rf of something
-        // outside the namespace.
-        guard isRemovableWorktreePath(repoPath: repoPath, worktreePath: worktreePath) else {
-            throw WTError.unsafePath(worktreePath)
-        }
+        // 1. Nothing is touched unless all of it can go.
+        try checkRemovable(repoPath: repoPath, worktreePath: worktreePath, deletingBranch: branch)
 
-        // 1. Prune first — if the worktree directory was deleted out of
-        //    band (or by a previous failed cleanup), git still believes
-        //    the branch is "checked out" and refuses `branch -D`. Prune
-        //    is a no-op when nothing is stale, so it's always safe to run.
-        _ = runGit(args: ["worktree", "prune"], cwd: repoPath)
-
-        // 2. Best-effort worktree remove. If it fails because the path is
-        //    already gone, that's fine — keep going to the branch step.
-        //    If it fails for any other reason, surface that error.
-        //    A folder git no longer lists (pruned above, or its `.git` link
-        //    is gone — Finder leaves a `.DS_Store` behind) is not a working
-        //    tree to git, and `worktree remove` refuses it with exit 128.
-        if isRegisteredWorktree(repoPath: repoPath, path: worktreePath) {
-            let remove = runGit(args: ["worktree", "remove", "--force", worktreePath], cwd: repoPath)
-            if remove.exit != 0 {
-                throw WTError.gitFailed(command: "worktree remove --force", exit: remove.exit, stderr: remove.stderr)
-            }
-        } else {
-            try removeOrphanedWorktreeFolder(worktreePath)
+        // 2. The folder. One that won't empty is reported last: git has
+        //    let go of the worktree, so the branch can still be deleted.
+        var leftover: Error?
+        do {
+            try removeWorktreeFolder(repoPath: repoPath, worktreePath: worktreePath)
+        } catch let error as WTError {
+            guard case .leftoverFolder = error else { throw error }
+            leftover = error
         }
 
         // 3. Force-delete the branch. If the branch no longer exists at
@@ -506,6 +503,7 @@ public enum Worktrees {
                 throw WTError.gitFailed(command: "branch -D \(branch)", exit: del.exit, stderr: del.stderr)
             }
         }
+        if let leftover { throw leftover }
     }
 
     /// Is `worktreePath` inside a folder that only ever holds worktrees,
@@ -537,18 +535,6 @@ public enum Worktrees {
             guard line.hasPrefix("worktree ") else { return false }
             let listed = String(line.dropFirst("worktree ".count))
             return URL(fileURLWithPath: listed).resolvingSymlinksInPath().standardizedFileURL.path == target
-        }
-    }
-
-    /// Delete a worktree folder git has already forgotten. Callers have
-    /// checked the path sits under `<project>-worktrees/`.
-    private static func removeOrphanedWorktreeFolder(_ path: String) throws {
-        guard FileManager.default.fileExists(atPath: path) else { return }
-        do {
-            try FileManager.default.removeItem(atPath: path)
-        } catch {
-            throw WTError.gitFailed(command: "remove orphaned worktree folder", exit: 1,
-                                    stderr: error.localizedDescription)
         }
     }
 

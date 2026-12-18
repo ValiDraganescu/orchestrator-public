@@ -14,9 +14,9 @@ tree: <a JavaScript module that lists the product's pages by entry point>
 ---
 ```
 
-- `tokens`: design pages and Library ▸ Features use it for their colours and type. Without it they use the app's default tokens.
+- `tokens`: design pages and the Features tool window use it for their colours and type. Without it they use the app's default tokens.
 - `serve`: needed only when design pages load shared files (fonts, images, scripts) from the repo.
-- `tree`: feeds Library ▸ Project tree and `docs_project_tree`. Leave it out for a product without pages.
+- `tree`: feeds the Project tree tool window and `docs_project_tree`. Leave it out for a product without pages.
 
 ## Sections
 

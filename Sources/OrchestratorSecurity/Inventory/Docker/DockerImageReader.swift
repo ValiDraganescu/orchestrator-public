@@ -123,7 +123,7 @@ public struct DockerImageReader: Sendable {
     }
 
     func copyData(_ docker: String, _ containerID: String, _ path: String) async throws -> Data? {
-        let out = try await runner.run(docker, ["cp", "-L", "\(containerID):\(path)", "-"], label: "docker-cp", timeout: commandTimeout)
+        let out = try await runner.run(docker, ["cp", "-L", "\(containerID):\(path)", "-"], label: "docker-cp", timeout: commandTimeout, probe: true)
         guard out.ok else { return nil }
         return TarReader.firstRegularFile(in: out.stdout)?.contents
     }

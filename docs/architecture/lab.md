@@ -34,8 +34,10 @@ name and icon (`scripts/lab-icon.swift` adds an orange LAB band).
 | Global hotkeys (⌥Space, ⇧⌥Space, ⇧⌥0–9) | never registered | `GlobalHotkey.init` |
 | The launcher's hotkeys | registered (`allowInLab`): the Lab stores its own, and opens on ⌃⌥Space where the daily driver uses ⌘Space | `LauncherController`, `LauncherHotkeys.defaultLauncher` |
 | Phone link (one listener per Mac; the daily driver owns it) | never listens | `PhoneLinkHub.start` |
+| Away from home (embedded Tailscale node) | runs when turned on (own state, hostname `…-lab`), but no phone can use it: the hub doesn't listen | `PhoneLinkRemote` |
 | Browser native-host manifests | never installed or rewritten | `BrowserExtensionInstaller` |
 | Security auto-fix agents (they open PRs) | queue never pumps (manual Fix still works) | `SecurityEngine.pumpAutoFix` |
+| Security field reports (paid Grok calls, several per launch when many findings are open) | **not** switched off: they run on the Lab's own budget, beside the daily driver's. Settings ▸ Security turns them off for the Lab | `SecurityEngine.autoFieldReports` |
 | The live wallpaper (desktop windows on every screen) | **not** switched off: the Lab runs its own helper with its own settings, off until switched on in its Wallpaper tab; while on it draws over the daily driver's | `WallpaperController` |
 | Project `.claude/settings.local.json` hooks | left alone when the daily driver already set them, except the `orc homework` blocks a daily driver without the homework check never wrote: those are added | `ClaudeTerminal.ensureProjectHook` |
 
@@ -91,7 +93,9 @@ Gate code that should ship only in the Lab with `AppFlavor.isLab`, so main
 stays releasable and `make install` keeps the daily driver unchanged. Remove
 the gate when a change graduates (the Projects redesign graduated on
 2026-10-23: worktree picker, session tabs, empty checkout screen, animated
-split; Library ▸ Databases the same day).
+split; the Databases tool window the same day). Lab-only now: the Video tab
+(`AppFeature.isAvailable`, `Sources/Orchestrator/Views/Video/CLAUDE.md`); its
+workspace `<App Support>/OrchestratorLab/video/` is not part of the seed.
 
 ## Light and dark
 

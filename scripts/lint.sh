@@ -8,7 +8,7 @@ status=0
 
 # Dictionary(uniqueKeysWithValues:) traps on a duplicate key and takes the
 # whole app down (CVE Watch, 2026-10-22: one advisory filed for three
-# versions of a package crashed every load of Library ▸ Security). Say which
+# versions of a package crashed every load of the Security tool window). Say which
 # entry wins instead: Dictionary(pairs, uniquingKeysWith: { first, _ in first }).
 hits=$(grep -rn --include='*.swift' 'uniqueKeysWithValues' Sources | grep -v -E '^[^:]+:[0-9]+:[[:space:]]*//')
 if [ -n "$hits" ]; then
@@ -80,12 +80,14 @@ fi
 # copy is only updated when its content is a listed (shipped, unedited)
 # version, so a version that was never recorded stays stale in every project
 # forever (shopfront kept an old orc-supervisor, 2026-11-12).
-skills=Sources/OrchestratorCore/Resources/default-skills
-hits=$(find "$skills" -type f ! -name .DS_Store ! -name shipped-hashes.txt -print0 | xargs -0 git hash-object --no-filters 2>/dev/null | grep -v -x -F -f "$skills/shipped-hashes.txt")
-if [ -n "$hits" ]; then
-    echo "lint: a bundled default skill changed; run scripts/skill-hashes.sh and commit shipped-hashes.txt" >&2
-    status=1
-fi
+# The same for the video workspace's tools, skill and notes.
+for skills in Sources/OrchestratorCore/Resources/default-skills Sources/OrchestratorCore/Resources/video-workspace; do
+    hits=$(find "$skills" -type f ! -name .DS_Store ! -name shipped-hashes.txt -print0 | xargs -0 git hash-object --no-filters 2>/dev/null | grep -v -x -F -f "$skills/shipped-hashes.txt")
+    if [ -n "$hits" ]; then
+        echo "lint: a bundled file in $skills changed; run scripts/skill-hashes.sh and commit shipped-hashes.txt" >&2
+        status=1
+    fi
+done
 
 # Every New Scratch File language opens from Finder's Open With
 # (Resources/Info.plist): a system type listed in the plist's "System types

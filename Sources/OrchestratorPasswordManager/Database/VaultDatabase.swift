@@ -1,13 +1,16 @@
-import CryptoSwift
 import Foundation
+#if canImport(OrchestratorCore)
+import OrchestratorCore
+#endif
 #if canImport(OrchestratorShared)
 import OrchestratorShared
 #endif
 import SQLite3
 
 /// SQLite database manager for the password vault.
-/// Uses AES-256-CBC encryption at the application level on individual column
-/// values. The `.sqlite` file itself is a plain SQLite database; the ciphertext
+/// Encrypts at the application level on individual column values
+/// (`VaultKeys`: AES-256-GCM under a wrapped random key for a generation-2
+/// vault, AES-256-CBC under the Argon2 output for a generation-1 one). The `.sqlite` file itself is a plain SQLite database; the ciphertext
 /// lives in columns. Stored alongside Orchestrator's other state under
 /// `~/Library/Application Support/<AppName>/vault/` where `<AppName>` comes
 /// from `AppSupportNamespace.name` (`Orchestrator` for the live app,
@@ -56,9 +59,8 @@ public final class VaultDatabase {
         vaultDirectory.appendingPathComponent("vault.sqlite")
     }
 
-    /// The encryption key derived from master password.
-    /// Settable so SyncManager can update it after adopting a remote vault header.
-    var encryptionKey: Data?
+    /// The vault's keys while unlocked (`VaultKeys`). Nil while locked.
+    var encryptionKey: VaultKeys?
 
     /// HMAC key for stamping `VaultHeader.headerHMAC`. Derived alongside
     /// `encryptionKey` at create / unlock via
@@ -108,7 +110,14 @@ public final class VaultDatabase {
     /// iterations / memory / parallelism remain at the local defaults — the
     /// hub does not store those parameters, so all clients must agree on
     /// them via `VaultCrypto.KDFParameters` defaults.
-    func create(password: String, salt: Data? = nil) async throws {
+    ///
+    /// Three shapes:
+    /// - no `salt`: a new generation-2 vault (random vault key, wrapped).
+    /// - `salt` + `keyring`: adopting a hub's generation-2 vault; the
+    ///   password must open `keyring` (else `wrongPassword`).
+    /// - `salt` only: adopting a hub's generation-1 vault (key = Argon2
+    ///   output with the generation-1 parameters).
+    func create(password: String, salt: Data? = nil, keyring: VaultKeyringInfo? = nil) async throws {
         guard !VaultDatabase.vaultExists() else {
             throw VaultError.vaultAlreadyExists
         }
@@ -119,30 +128,40 @@ public final class VaultDatabase {
             withIntermediateDirectories: true
         )
 
-        // Generate KDF parameters and derive key. When `salt` is provided,
-        // round-trip the exact bytes into the header so the next unlock —
-        // and any other client deriving against the same salt — produces
-        // the same key.
-        let kdfParams = salt.map { VaultCrypto.KDFParameters(salt: $0) } ?? VaultCrypto.KDFParameters()
-        let key = try await Task.detached(priority: .userInitiated) {
-            try VaultCrypto.deriveKey(password: password, parameters: kdfParams)
-        }.value
-        // Header HMAC key derives from the same Master password + salt
-        // with a domain-separation prefix (see VaultCrypto). Cache alongside
-        // `encryptionKey`; zeroed in close() / lock().
-        let hmacKey = try await Task.detached(priority: .userInitiated) {
-            try VaultCrypto.deriveHeaderHMACKey(password: password, kdfParams: kdfParams)
-        }.value
+        let unsigned: VaultHeader
+        if let salt, keyring == nil {
+            // Generation 1, the hub's salt round-tripped exactly so this
+            // device derives the same key.
+            let kdfParams = VaultCrypto.KDFParameters(salt: salt)
+            let (key, hmacKey) = try await Task.detached(priority: .userInitiated) {
+                (try VaultCrypto.deriveKey(password: password, parameters: kdfParams),
+                 try VaultCrypto.deriveHeaderHMACKey(password: password, kdfParams: kdfParams))
+            }.value
+            self.encryptionKey = .cbc(key)
+            self.headerHMACKey = hmacKey
+            unsigned = VaultHeader(kdf: kdfParams,
+                                   verificationToken: VaultKeys.cbc(key).seal(VaultHeader.verificationPlaintext))
+        } else {
+            let salt = salt ?? VaultCrypto.generateSalt()
+            var (vaultKey, info, kek) = try await Task.detached(priority: .userInitiated) {
+                if let keyring {
+                    let opened = try VaultKeyring.open(keyring, salt: salt, password: password)
+                    return (opened.vaultKey, keyring, opened.kek)
+                }
+                return try VaultKeyring.mint(password: password, salt: salt)
+            }.value
+            defer { kek.resetBytes(in: 0..<kek.count) }
+            self.encryptionKey = VaultKeys(current: vaultKey, generation: .gcm)
+            vaultKey.resetBytes(in: 0..<vaultKey.count)
+            self.headerHMACKey = VaultKeyring.headerHMACKey(kek: kek)
+            unsigned = VaultHeader(version: VaultHeader.keyedVersion,
+                                   kdf: VaultKeyring.parameters(of: info, salt: salt),
+                                   keyring: .init(id: info.keyID, wrapped: info.wrappedKey))
+        }
 
-        // Create verification token by encrypting known plaintext
-        let verificationToken = Self.encryptField(VaultHeader.verificationPlaintext, key: key)
-
-        // Build the unsigned header, then stamp the HMAC + write through
-        // the shared write helper so the on-disk bytes are byte-identical
-        // to what an unlock-side re-canonicalize would produce.
-        self.encryptionKey = key
-        self.headerHMACKey = hmacKey
-        let unsigned = VaultHeader(kdf: kdfParams, verificationToken: verificationToken)
+        // Stamp the HMAC + write through the shared write helper so the
+        // on-disk bytes are byte-identical to what an unlock-side
+        // re-canonicalize would produce.
         try writeHeaderStampingHMAC(unsigned)
 
         // Open the database (will create SQLite portion after header)
@@ -158,6 +177,7 @@ public final class VaultDatabase {
         try seedRootGroup()
         // Notes are sealed from the start in a new vault.
         try setMetadataValue(Self.notesSealedFlag, "1")
+        try setMetadataValue(Self.keyIDMetadataKey, self.header?.keyring?.id ?? "")
     }
 
     /// Insert the sentinel group whose id every entry references.
@@ -192,9 +212,25 @@ public final class VaultDatabase {
             throw VaultError.noVaultExists
         }
 
+        // A key switch that crashed between its database commit and its
+        // header swap is finished (or dropped) here, before the header is
+        // read (`VaultDatabase+Rekey`).
+        try Self.settlePendingHeader()
+
         // Read header
         let header = try VaultHeader.read(from: VaultDatabase.vaultURL)
         self.header = header
+
+        if header.keyring != nil {
+            let (keys, hmacKey) = try await Self.unlockKeyed(header: header, password: password)
+            try verifyHeaderTag(header, hmacKey: hmacKey)
+            self.encryptionKey = keys
+            self.headerHMACKey = hmacKey
+            self.lastMigrationWarning = nil
+            try openDatabase()
+            try sealPlaintextNotesIfNeeded()
+            return
+        }
 
         // Derive key from password
         let key = try await Task.detached(priority: .userInitiated) {
@@ -203,7 +239,7 @@ public final class VaultDatabase {
 
         // Verify password by decrypting the verification token
         if let token = header.verificationToken {
-            let decrypted = Self.decryptField(token, key: key)
+            let decrypted = VaultKeys.cbc(key).open(token)
             if decrypted != VaultHeader.verificationPlaintext {
                 throw VaultError.wrongPassword
             }
@@ -229,25 +265,10 @@ public final class VaultDatabase {
         // so a wrong-byte-flip on it can't masquerade as "needs migration."
         let shouldVerify = header.version >= 3 || header.headerHMAC != nil
         if shouldVerify {
-            guard let b64 = header.headerHMAC, let expected = Data(base64Encoded: b64) else {
-                // v3 header with no HMAC, or one that doesn't decode as
-                // base64: TASK_2's write chokepoint guarantees every v3
-                // header has a 32-byte tag, so this is tamper / corruption.
-                throw VaultError.headerTamperedError
-            }
-            guard expected.count == 32 else {
-                // Right shape (base64), wrong size — corrupted tag.
-                throw VaultError.headerTamperedError
-            }
-            let verified = try VaultCrypto.verifyHeaderHMAC(
-                header: header, hmacKey: hmacKey, expected: expected
-            )
-            guard verified else {
-                throw VaultError.headerTamperedError
-            }
+            try verifyHeaderTag(header, hmacKey: hmacKey)
         }
 
-        self.encryptionKey = key
+        self.encryptionKey = .cbc(key)
         self.headerHMACKey = hmacKey
         self.lastMigrationWarning = nil
 
@@ -291,6 +312,49 @@ public final class VaultDatabase {
         // schema migration).
         try sealPlaintextNotesIfNeeded()
     }
+
+    /// Check the header's HMAC; `headerTamperedError` when it's missing,
+    /// malformed or doesn't match.
+    private func verifyHeaderTag(_ header: VaultHeader, hmacKey: Data) throws {
+        guard let b64 = header.headerHMAC, let expected = Data(base64Encoded: b64) else {
+            // v3 header with no HMAC, or one that doesn't decode as
+            // base64: TASK_2's write chokepoint guarantees every v3
+            // header has a 32-byte tag, so this is tamper / corruption.
+            throw VaultError.headerTamperedError
+        }
+        guard expected.count == 32 else {
+            // Right shape (base64), wrong size — corrupted tag.
+            throw VaultError.headerTamperedError
+        }
+        guard try VaultCrypto.verifyHeaderHMAC(header: header, hmacKey: hmacKey, expected: expected) else {
+            throw VaultError.headerTamperedError
+        }
+    }
+
+    /// A generation-2 header's keys: the KEK opens the wrapped vault key
+    /// (`wrongPassword` when it doesn't), the header HMAC key comes from the
+    /// KEK, and the generation-1 key is derived too while the header's
+    /// legacy window is open. Argon2 runs off the caller's thread.
+    static func unlockKeyed(header: VaultHeader, password: String, forceLegacy: Bool = false) async throws -> (VaultKeys, Data) {
+        guard let keyring = header.keyring else { throw VaultError.cryptoError("Not a generation-2 vault") }
+        return try await Task.detached(priority: .userInitiated) {
+            var kek = try VaultCrypto.deriveKey(password: password, parameters: header.kdf)
+            defer { kek.resetBytes(in: 0..<kek.count) }
+            let vaultKey = try VaultKeyring.unwrap(keyring.wrapped, kek: kek, keyID: keyring.id, kdf: header.kdf)
+            var legacy: Data?
+            if forceLegacy || (header.legacy.map { Date() < $0.until } ?? false) {
+                legacy = try VaultCrypto.deriveKey(
+                    password: password,
+                    parameters: VaultKeyring.legacyParameters(salt: header.kdf.salt, from: header.legacy))
+            }
+            return (VaultKeys(current: vaultKey, generation: .gcm, legacy: legacy), VaultKeyring.headerHMACKey(kek: kek))
+        }.value
+    }
+
+    /// The key id of the vault's current key: the generation-2 key id, ""
+    /// for a generation-1 vault. Compared with the hub's to tell whether
+    /// this device holds the key the Mac published.
+    var keyID: String { header?.keyring?.id ?? "" }
 
     /// Open the SQLite database
     /// - Parameter isNewVault: If true, skip migration check (schema will be created after)
@@ -394,9 +458,8 @@ public final class VaultDatabase {
         db = nil
 
         // Securely zero the encryption key before releasing
-        if encryptionKey != nil {
-            Self.secureZero(&encryptionKey)
-        }
+        encryptionKey?.zero()
+        encryptionKey = nil
         // Same lifecycle as `encryptionKey`: a locked vault has no business
         // holding either key in RAM. Header-write paths gate on this being
         // non-nil; a missed zero here would let a "locked" vault keep
@@ -414,7 +477,7 @@ public final class VaultDatabase {
 
     /// Securely zero memory before releasing sensitive data
     /// Uses volatile-style semantics to prevent compiler optimization from removing the zeroing
-    private static func secureZero(_ data: inout Data?) {
+    static func secureZero(_ data: inout Data?) {
         guard data != nil else { return }
         let count = data!.count
         data!.withUnsafeMutableBytes { ptr in
@@ -445,6 +508,15 @@ public final class VaultDatabase {
         // Read header
         let header = try VaultHeader.read(from: vaultURL)
 
+        if header.keyring != nil {
+            do {
+                _ = try await unlockKeyed(header: header, password: password)
+                return true
+            } catch VaultError.wrongPassword {
+                return false
+            }
+        }
+
         // Derive key from password
         let key = try await Task.detached(priority: .userInitiated) {
             try VaultCrypto.deriveKey(password: password, parameters: header.kdf)
@@ -452,7 +524,7 @@ public final class VaultDatabase {
 
         // Verify by decrypting the verification token
         if let token = header.verificationToken {
-            let decrypted = decryptField(token, key: key)
+            let decrypted = VaultKeys.cbc(key).open(token)
             return decrypted == VaultHeader.verificationPlaintext
         }
 
@@ -520,10 +592,7 @@ public final class VaultDatabase {
                 "Refusing to write header without cached HMAC key — vault is locked"
             )
         }
-        var stamped = header
-        stamped.headerHMAC = nil  // ensure canonical bytes exclude any stale tag
-        let tag = try VaultCrypto.computeHeaderHMAC(header: stamped, hmacKey: hmacKey)
-        stamped.headerHMAC = tag.base64EncodedString()
+        let stamped = try Self.stamp(header, hmacKey: hmacKey)
         // Use Data.write so both the create path (no file yet) and the
         // re-write path (file exists; offset-0 overwrite via FileHandle is
         // the alternative) share one code path. The header is always
@@ -532,6 +601,25 @@ public final class VaultDatabase {
         let bytes = try stamped.serialize()
         try bytes.write(to: VaultDatabase.vaultURL, options: .atomic)
         self.header = stamped
+    }
+
+    /// `header` with a fresh HMAC over its canonical bytes.
+    static func stamp(_ header: VaultHeader, hmacKey: Data) throws -> VaultHeader {
+        var stamped = header
+        stamped.headerHMAC = nil  // ensure canonical bytes exclude any stale tag
+        let tag = try VaultCrypto.computeHeaderHMAC(header: stamped, hmacKey: hmacKey)
+        stamped.headerHMAC = tag.base64EncodedString()
+        return stamped
+    }
+
+    /// Replace the in-memory keys and header after a key switch wrote them
+    /// (`VaultDatabase+Rekey`).
+    func adopt(keys: VaultKeys, header: VaultHeader, hmacKey: Data) {
+        encryptionKey?.zero()
+        encryptionKey = keys
+        Self.secureZero(&headerHMACKey)
+        headerHMACKey = hmacKey
+        self.header = header
     }
 
     /// Delete the vault files permanently
@@ -987,84 +1075,19 @@ public final class VaultDatabase {
 
     // MARK: - Encryption Helpers
 
-    static func encryptField(_ value: String?, key: Data) -> String? {
-        guard let value = value, !value.isEmpty else { return nil }
-
-        do {
-            let iv = AES.randomIV(AES.blockSize)
-            let aes = try AES(key: [UInt8](key), blockMode: CBC(iv: iv), padding: .pkcs7)
-            let encrypted = try aes.encrypt([UInt8](value.utf8))
-
-            // Prepend IV to ciphertext
-            var combined = iv
-            combined.append(contentsOf: encrypted)
-            return Data(combined).base64EncodedString()
-        } catch {
-            return nil
-        }
+    /// Seal a field in the vault's current format (`VaultKeys.seal`).
+    static func encryptField(_ value: String?, key: VaultKeys) -> String? {
+        key.seal(value)
     }
 
-    static func decryptField(_ value: String?, key: Data) -> String? {
-        guard let value = value, !value.isEmpty,
-              let data = Data(base64Encoded: value),
-              data.count > AES.blockSize else { return nil }
-
-        do {
-            let bytes = [UInt8](data)
-            let iv = Array(bytes.prefix(AES.blockSize))
-            let ciphertext = Array(bytes.dropFirst(AES.blockSize))
-
-            let aes = try AES(key: [UInt8](key), blockMode: CBC(iv: iv), padding: .pkcs7)
-            let decrypted = try aes.decrypt(ciphertext)
-            return String(bytes: decrypted, encoding: .utf8)
-        } catch {
-            return nil
-        }
-    }
-
-    // MARK: - Binary Encryption Helpers
-
-    /// Encrypt raw Data using AES-256-CBC with a random IV, returning base64.
-    /// The caller should zero the original data after calling this method.
-    static func encryptData(_ data: Data, key: Data) -> String? {
-        guard !data.isEmpty else { return nil }
-
-        do {
-            let iv = AES.randomIV(AES.blockSize)
-            let aes = try AES(key: [UInt8](key), blockMode: CBC(iv: iv), padding: .pkcs7)
-            let encrypted = try aes.encrypt([UInt8](data))
-
-            var combined = iv
-            combined.append(contentsOf: encrypted)
-            return Data(combined).base64EncodedString()
-        } catch {
-            return nil
-        }
-    }
-
-    /// Decrypt a base64-encoded AES-256-CBC blob back to raw Data.
-    /// The caller should zero the returned data when done with it.
-    static func decryptData(_ base64: String, key: Data) -> Data? {
-        guard !base64.isEmpty,
-              let data = Data(base64Encoded: base64),
-              data.count > AES.blockSize else { return nil }
-
-        do {
-            let bytes = [UInt8](data)
-            let iv = Array(bytes.prefix(AES.blockSize))
-            let ciphertext = Array(bytes.dropFirst(AES.blockSize))
-
-            let aes = try AES(key: [UInt8](key), blockMode: CBC(iv: iv), padding: .pkcs7)
-            let decrypted = try aes.decrypt(ciphertext)
-            return Data(decrypted)
-        } catch {
-            return nil
-        }
+    /// Open a field of either generation (`VaultKeys.open`).
+    static func decryptField(_ value: String?, key: VaultKeys) -> String? {
+        key.open(value)
     }
 
     // MARK: - SQLite Helpers
 
-    private func execute(_ sql: String) throws {
+    func execute(_ sql: String) throws {
         guard let db = db else { throw VaultError.databaseError("Database not open") }
 
         var errorMessage: UnsafeMutablePointer<CChar>?

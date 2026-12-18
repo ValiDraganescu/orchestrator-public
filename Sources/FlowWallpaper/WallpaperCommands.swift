@@ -80,42 +80,69 @@ extension AppDelegate {
             guard let n = chosen(reliefChoices.map(\.0)) else { break }
             seabedRelief = Float(n) / 100
             flowDefaults.set(n, forKey: "seabedRelief")
-            var s = seabedScene
-            s.relief = seabedRelief
-            s.corals = s.scatterCorals(amount: seabedCorals)      // the rocks rise and sink with the floor: stand the corals on them again
-            s.plants = s.scatterPlants(amount: seabedPlants)
-            show(s, named: nil)                      // the same place with taller or lower hills: no longer the saved scene
+            seabedScene.relief = seabedRelief
+            layOut(corals: true)                     // the rocks rise and sink with the floor: stand the corals on them again
         case "seabedRocks":
             guard let n = chosen(rockChoices.map(\.0)) else { break }
             seabedRocks = Float(n) / 100
             flowDefaults.set(n, forKey: "seabedRocks")
-            var s = seabedScene
-            s.rocks = SeabedScene.scatterRocks(seed: s.seed, amount: seabedRocks)
-            s.corals = s.scatterCorals(amount: seabedCorals)      // they grow on the rocks
-            s.plants = s.scatterPlants(amount: seabedPlants)      // and the plants on and around both
-            show(s, named: nil)                      // the same place with more or fewer rocks
+            seabedRockCount = nil
+            keep(nil, as: "seabedRockCount")
+            layOut(rocks: true)
+        case "seabedRockCount":
+            guard let n = typed(value, upTo: Seabed.maxRocks, of: "rocks") else { break }
+            seabedRockCount = n
+            keep(n, as: "seabedRockCount")
+            layOut(rocks: true)
+            if let got = seabedScene.rocks?.count, got < n { notice = "This sea floor has room for \(got) rocks." }
         case "seabedCorals":
             guard let n = chosen(coralChoices.map(\.0)) else { break }
             seabedCorals = Float(n) / 100
             flowDefaults.set(n, forKey: "seabedCorals")
-            var s = seabedScene
-            s.corals = s.scatterCorals(amount: seabedCorals)
-            s.plants = s.scatterPlants(amount: seabedPlants)      // which keep clear of the corals
-            show(s, named: nil)                      // the same place with more or fewer corals
+            seabedCoralCount = nil
+            keep(nil, as: "seabedCoralCount")
+            layOut(corals: true)
+        case "seabedCoralCount":
+            guard let n = typed(value, upTo: Seabed.maxCorals, of: "corals") else { break }
+            seabedCoralCount = n
+            keep(n, as: "seabedCoralCount")
+            layOut(corals: true)
+            if let got = seabedScene.corals?.count, got < n { notice = "This sea floor has room for \(got) corals." }
         case "seabedPlants":
             guard let n = chosen(plantChoices.map(\.0)) else { break }
             seabedPlants = Float(n) / 100
             flowDefaults.set(n, forKey: "seabedPlants")
-            var s = seabedScene
-            s.plants = s.scatterPlants(amount: seabedPlants)
-            show(s, named: nil)                      // the same place with more or less growing in it
+            seabedPlantCount = nil
+            keep(nil, as: "seabedPlantCount")
+            layOut()
+        case "seabedPlantCount":
+            guard let n = typed(value, upTo: Seabed.maxPlants, of: "plants") else { break }
+            seabedPlantCount = n
+            keep(n, as: "seabedPlantCount")
+            layOut()
+            if let got = seabedScene.plants?.count, got < n { notice = "This sea floor has room for \(got) plants." }
         case "seabedFish":
             guard let n = chosen(fishChoices.map(\.0)) else { break }
             seabedFish = n
             flowDefaults.set(n, forKey: "seabedFish")
+        case "seabedSchools":
+            guard let n = typed(value, upTo: maxSchools, of: "schools") else { break }
+            seabedFish = n * fishToASchool
+            flowDefaults.set(seabedFish, forKey: "seabedFish")
         case "seabedFishing":
             seabedFishing = on
             flowDefaults.set(on, forKey: "seabedFishing")
+        case "seabedPredator":
+            seabedPredator = on
+            flowDefaults.set(on, forKey: "seabedPredator")
+        case "seabedCrabs":
+            guard let n = typed(value, upTo: maxCrabs, of: "crabs") else { break }
+            seabedCrabs = n
+            flowDefaults.set(n, forKey: "seabedCrabCount")
+        case "seabedHorses":
+            guard let n = typed(value, upTo: maxHorses, of: "sea horses") else { break }
+            seabedHorses = n
+            flowDefaults.set(n, forKey: "seabedHorses")
         case "seabedHour":
             guard let n = chosen(hourChoices.map(\.0)) else { break }
             seabedHour = n
@@ -185,6 +212,10 @@ extension AppDelegate {
         func choice(_ id: String, _ title: String, _ value: Int, _ pairs: [(Int, String)], detail: String? = nil) -> Control {
             Control(id: id, title: title, kind: .choice, value: "\(value)", choices: choices(pairs), detail: detail)
         }
+        /// A number the user types.
+        func number(_ id: String, _ title: String, _ value: Int, _ detail: String) -> Control {
+            Control(id: id, title: title, kind: .text, value: "\(value)", detail: detail)
+        }
         func toggle(_ id: String, _ title: String, _ on: Bool, detail: String? = nil) -> Control {
             Control(id: id, title: title, kind: .toggle, value: on ? "1" : "0", detail: detail)
         }
@@ -222,11 +253,21 @@ extension AppDelegate {
                 Control(id: "seabedNew", title: "New Scene", kind: .action, detail: "A new sea floor, laid out at random."),
                 Control(id: "seabedSave", title: "Save Scene As", kind: .text, value: name ?? "", detail: "Name", button: "Save"),
                 choice("seabedRelief", "Terrain", Int(((seabedScene.relief ?? 1) * 100).rounded()), reliefChoices),
-                choice("seabedRocks", "Rocks", Int((seabedRocks * 100).rounded()), rockChoices),
-                choice("seabedCorals", "Corals", Int((seabedCorals * 100).rounded()), coralChoices),
-                choice("seabedPlants", "Vegetation", Int((seabedPlants * 100).rounded()), plantChoices),
+                // (each amount: the menu's, or a number of the user's own, typed beside it; with a number none of the menu's is chosen)
+                choice("seabedRocks", "Rocks", seabedRockCount == nil ? Int((seabedRocks * 100).rounded()) : -1, rockChoices),
+                number("seabedRockCount", "Number of Rocks", seabedScene.rocks?.count ?? 0, "Any number of rocks, up to \(Seabed.maxRocks)."),
+                choice("seabedCorals", "Corals", seabedCoralCount == nil ? Int((seabedCorals * 100).rounded()) : -1, coralChoices),
+                number("seabedCoralCount", "Number of Corals", seabedScene.corals?.count ?? 0, "Any number of corals, up to \(Seabed.maxCorals)."),
+                choice("seabedPlants", "Vegetation", seabedPlantCount == nil ? Int((seabedPlants * 100).rounded()) : -1, plantChoices),
+                number("seabedPlantCount", "Number of Plants", seabedScene.plants?.count ?? 0, "Any number of plants, up to \(Seabed.maxPlants). The sea horses need kelp among them."),
                 choice("seabedFish", "Fish", seabedFish, fishChoices),
+                number("seabedSchools", "Schools of Fish", schools(of: seabedFish), "Any number of schools, up to \(maxSchools): about \(fishToASchool) tetras to a school, and reef fish with them."),
                 toggle("seabedFishing", "Fishing Lines", seabedFishing),
+                toggle("seabedPredator", "Predator", seabedPredator),
+                choice("seabedCrabs", "Crabs", seabedCrabs, crabChoices),
+                number("seabedCrabs", "Number of Crabs", seabedCrabs, "Any number of crabs, up to \(maxCrabs)."),
+                choice("seabedHorses", "Sea Horses", seabedHorses, horseChoices),
+                number("seabedHorses", "Number of Sea Horses", seabedHorses, "Any number of sea horses, up to \(maxHorses). They live in the kelp."),
                 choice("seabedHour", "Time of Day", seabedHour, hourChoices),
                 choice("seabedWeather", "Weather", seabedWeather, weatherChoices.map { ($0.0, $0.1) }, detail: liveWeatherNote),
                 Control(id: "weatherPlace", title: "Weather of", kind: .text, value: LiveWeather.place?.name.split(separator: ",").first.map(String.init) ?? "",

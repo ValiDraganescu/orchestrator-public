@@ -2,7 +2,7 @@ import Foundation
 import MCP
 import OrchestratorShared
 
-/// `db_findings` / `db_capture_*` — Library ▸ Databases › Findings as
+/// `db_findings` / `db_capture_*` — the Databases tool window › Findings as
 /// every Orchestrator agent sees it. The app answers over the control
 /// socket (`DatabaseFindingsCommands` in `OrchestratorDatabases`); this
 /// file is the MCP surface: the tool descriptions and the argument relay.

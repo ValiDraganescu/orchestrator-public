@@ -8,7 +8,7 @@ Puts a project's docs on the orphan branch `project-docs`, checked out as a work
 | `DocsGit` | Every git call: `LoggedProcess` (log file, `terminationHandler`, timeout), stdout read back from a file. Never throws. A failure's log stays in `project-docs/logs`; `probe: true` marks a question whose "no" is a non-zero exit, so its log goes. The binary is probed like `Worktrees.resolveGitURL()` (which is private), plus the Nix profiles and `PATH`. |
 | `DocsCheckout` | `state`, `setUp`, `defaultBranch`, `branchesTracking`, and the steps set up and migrate share (`attachWorktree`, `addExclude`, `commitAll`). |
 | `DocsMigration` | `DocsCheckout.migrate` and its result. |
-| `DocsSeed` | The first files: `features/`, `knowledge/`, `issues/` (bundled template), `.gitignore` with `DocsSeed.ignored` (`shots/`, `.DS_Store`, `Thumbs.db`, `*.swp`). Never overwrites; `ensureIgnores` appends the lines a `.gitignore` lacks. |
+| `DocsSeed` | The first files: `features/`, `knowledge/`, `.gitignore` with `DocsSeed.ignored` (`shots/`, `.DS_Store`, `Thumbs.db`, `*.swp`). Never overwrites; `ensureIgnores` appends the lines a `.gitignore` lacks. |
 | `DocsAutoCommit`, `DocsFolderWatcher` | FSEvents → 3s quiet → upkeep → commit → push when there is an upstream. |
 | `DocsSync` | `status(docs:)` (last commit, `noRemote` / `notPublished` / `published(upstream, ahead)`; three or four local git calls) and `publish(docs:)`. `DocsSyncState.make(status:outcome:pushError:)` is the strip's state. |
 | `DocsLeftovers` | `DocsCheckout.leftovers` and `wasMigrated` (the default branch has `migrate`'s commit, by its subject; remembered per run in `DocsMigratedMemo`). |

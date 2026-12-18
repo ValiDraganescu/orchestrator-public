@@ -25,7 +25,7 @@
   const ns = window.__orcVanish || {};
   const core = ns.core;
   const LOG = "[Orchestrator Vanish]";
-  if (!core || !ns.Compositor || !ns.Panel) {
+  if (!core || !ns.Compositor || !ns.Panel || !ns.SeaFeed) {
     console.warn(LOG, "modules missing; Vanish Cam off");
     return;
   }
@@ -47,12 +47,15 @@
     gate: new core.GestureGate({ cooldownMs: 2500 }),
     wave: new core.WaveDetector(),
     // gesture = 🤙, thumbs = 👍, palm = ✋ (held), wave = 👋 (bye wave)
-    settings: { gesture: true, thumbs: true, palm: true, wave: true, mute: false, fish: false, collapsed: false, pos: null },
+    settings: { gesture: true, thumbs: true, palm: true, wave: true, mute: false, fish: false, sea: false, collapsed: false, pos: null },
     engine: { url: null, origin: null, iframe: null, ready: false, error: null, inflight: 0, seq: 0, pending: new Map(), delegate: null },
     rooms: new Map(),
     learning: null,
     mask: null,
     prevMask: null,
+    tightMask: null, // the person mask as the segmenter gave it: the edge of a background (the sea)
+    // 🌊 the Sea Floor behind you: the feed (vanish-sea.js) and the stream's state
+    sea: { feed: new ns.SeaFeed(), running: false, error: null, tries: 0, retryAt: 0 },
     hold: 0,
     pipelines: new Set(),
     primary: null,
@@ -132,9 +135,79 @@
       case "settings":
         S.settings = Object.assign(S.settings, m.settings || {});
         if (S.panel) S.panel.applySettings(S.settings);
+        syncSea(performance.now());
+        break;
+      case "seaConfig":
+        if (!S.sea.running) break;
+        try { S.sea.feed.configure(m); } catch (e) { S.sea.feed.error = String((e && e.message) || e); }
+        break;
+      case "seaChunk":
+        if (S.sea.running) S.sea.feed.chunk(m);
+        break;
+      case "seaEnd":
+        seaEnded(m.message);
         break;
     }
   });
+
+  // ------------------------------------------------------- the sea
+  // The stream runs while 🌊 is ticked and a camera is on. It is asked for
+  // through the engine iframe (the native port lives there) and stopped
+  // when either ends. A stream that ends by itself is tried again twice.
+
+  function syncSea(now) {
+    const want = !!S.settings.sea && S.pipelines.size > 0 && S.engine.ready;
+    if (want && !S.sea.running && !S.sea.error && now >= S.sea.retryAt) {
+      if (toEngine({ type: "seaStart" })) {
+        S.sea.running = true;
+        console.log(LOG, "sea floor asked for");
+      }
+    } else if (!want && S.sea.running) {
+      toEngine({ type: "seaStop" });
+      S.sea.running = false;
+      S.sea.feed.close();
+      console.log(LOG, "sea floor stopped");
+    }
+  }
+
+  // ☝️ with the sea behind you: the fingertip is bait, and the helper sends
+  // its tetras to it. The point is given in the sea's own picture (the sea
+  // is cropped to fill the frame), a little above the tip so the fish
+  // gather over the finger and not behind the hand.
+  function seaLure(hands, aspect, now) {
+    const L = S.sea;
+    if (!L.running || !S.settings.sea) { L.lureAt = 0; return; }
+    let tip = null;
+    for (const lm of hands) { tip = core.pointingFinger(lm, aspect); if (tip) break; }
+    if (tip) {
+      const ra = (aspect > 0 ? aspect : 16 / 9) / (16 / 9); // the stream is asked for at 16:9
+      const sx = Math.min(1, ra), sy = Math.min(1, 1 / ra);
+      const x = (tip.x - 0.5) * sx + 0.5, y = (tip.y - 0.06 - 0.5) * sy + 0.5;
+      L.lureAt = now;
+      toEngine({ type: "seaLure", x: Math.min(1, Math.max(0, x)), y: Math.min(1, Math.max(0, y)) });
+    } else if (L.lureAt && now - L.lureAt > 400) {
+      L.lureAt = 0;
+      toEngine({ type: "seaLure", off: true });
+    }
+  }
+
+  function seaEnded(message) {
+    if (!S.sea.running) return;
+    S.sea.running = false;
+    S.sea.feed.close();
+    S.sea.tries++;
+    console.warn(LOG, "sea floor ended:", message);
+    // A reloaded extension leaves this page's engine without its APIs: asking again can't work.
+    if (/context invalidated/i.test(message || "")) S.sea.error = "reload";
+    else if (S.sea.tries >= 3) S.sea.error = message || "the stream ended";
+    else S.sea.retryAt = performance.now() + 3000;
+    renderPanel(true);
+  }
+
+  // The sea's picture now, or null: 🌊 off, not started yet, or stalled.
+  function seaPicture(now) {
+    return S.settings.sea ? S.sea.feed.picture(now) : null;
+  }
 
   function saveSettings() {
     toEngine({ type: "saveSettings", settings: S.settings });
@@ -296,6 +369,7 @@
       else if (usePalm && core.isOpenPalm(lm, pend.aspect)) seen = "✋";
       if (seen) break;
     }
+    seaLure(m.hands || [], pend.aspect, now);
     let waving = null;
     if (useWave) {
       for (const lm of m.hands || []) {
@@ -318,6 +392,7 @@
 
     let dilated = null;
     if (m.mask && m.mw > 0 && m.mh > 0) {
+      S.tightMask = { bytes: m.mask, w: m.mw, h: m.mh, at: now, version: (S.tightMask ? S.tightMask.version : 0) + 1 };
       dilated = core.dilateMask(m.mask, m.mw, m.mh, 7);
       const held = S.prevMask && S.prevMask.length === dilated.length
         ? core.maxInto(Uint8Array.from(dilated), S.prevMask, 0.9)
@@ -350,6 +425,7 @@
 
   function canVanish() {
     const r = primaryRoom();
+    if (seaPicture(performance.now())) return !S.learning; // you vanish into the sea: no room needed
     return !!(r && r.image && !S.learning && r.model.seenFraction() >= MIN_SEEN);
   }
 
@@ -419,6 +495,7 @@
       const every = S.learning && S.learning.deviceId === room.deviceId ? 400 : 1500;
       if (now - room.lastRender >= every) renderRoom(room, now);
     }
+    syncSea(now);
     renderPanel(false);
   }
 
@@ -442,6 +519,14 @@
     if (st === "vanishing") return { text: "Vanishing…" };
     if (st === "vanished") return { text: gestures() ? `You're gone. ${gestures()} to come back.` : "You're gone." };
     if (st === "appearing") return { text: "Coming back…" };
+    if (S.settings.sea && !S.learning) {
+      const why = S.sea.error || S.sea.feed.error;
+      if (why === "reload") return { text: "The extension was reloaded after this page opened. Reload this page to get the sea floor.", error: true };
+      if (why) return { text: "Sea floor: " + String(why).replace(/[.\s]+$/, "") + ". Untick 🌊 and tick it again to retry.", error: true };
+      if (!seaPicture(now)) return { text: "Starting the sea floor…" };
+      if (S.sea.lureAt) return { text: "The tetras are coming to your finger ☝️." };
+      return { text: `The sea floor is behind you. Hold up a finger ☝️ and the tetras come to it. ${hint}` };
+    }
     if (S.learning) {
       const left = Math.max(0, Math.ceil((S.learning.until - now) / 1000));
       if (left === 0) return { text: "Learning the room… almost done. Keep leaning." };
@@ -484,6 +569,10 @@
           S.panel.applySettings(S.settings);
           saveSettings();
           if (key === "mute" && S.transition.gone) setMuted(!!value);
+          if (key === "sea") {
+            S.sea.error = null; S.sea.tries = 0; S.sea.retryAt = 0; S.sea.feed.error = null;
+            syncSea(performance.now());
+          }
           if (key === "gesture" || key === "thumbs" || key === "palm" || key === "wave") { S.gate.reset(); S.wave.reset(); }
           renderPanel(true);
         },
@@ -532,7 +621,8 @@
   function compositeFor(p, source, w, h, now, force) {
     const prog = S.transition.progress;
     const fish = !!S.settings.fish;
-    if (!force && prog <= 0 && !fish && !(p.comp && p.comp.busy)) return null;
+    const sea = seaPicture(now);
+    if (!force && prog <= 0 && !fish && !sea && !(p.comp && p.comp.busy)) return null;
     if (p.compFailed) return prog > 0 ? hideFrame(p, w, h) : null;
     if (!p.comp) {
       try {
@@ -548,10 +638,17 @@
       p.comp.setRoom(room.image, room.w, room.h);
       p.roomVersion = room.version;
     }
-    const fresh = S.mask && now - S.mask.at < MASK_STALE_MS && Math.abs(S.mask.w / S.mask.h - w / h) < 0.05;
-    if (fresh && S.mask.version !== p.maskVersion) {
-      p.comp.setMask(S.mask.bytes, S.mask.w, S.mask.h, true);
-      p.maskVersion = S.mask.version;
+    // Behind you the sea wants the mask as it is (a close edge); a vanish
+    // wants it widened and held, so no sliver of you is left.
+    const tight = !!sea && prog <= 0 && !!S.tightMask;
+    const mask = tight ? S.tightMask : S.mask;
+    const fresh = mask && now - mask.at < MASK_STALE_MS && Math.abs(mask.w / mask.h - w / h) < 0.05;
+    const maskKey = fresh ? (tight ? "t" : "w") + mask.version : -1;
+    p.comp.tight = tight;
+    p.comp.setSea(sea, S.sea.feed.version);
+    if (fresh && maskKey !== p.maskVersion) {
+      p.comp.setMask(mask.bytes, mask.w, mask.h, true);
+      p.maskVersion = maskKey;
     } else if (!fresh) {
       p.comp.setMask(null, 0, 0, false);
       p.maskVersion = -1;
@@ -622,6 +719,7 @@
     const room = S.rooms.get(p.deviceId);
     if (room && room.source !== "none" && room.source !== "learning" && !S.primary) saveRoom(room);
     if (S.pipelines.size === 0 && S.panel) S.panel.host.remove();
+    syncSea(performance.now());
     console.log(LOG, "camera released");
   }
 

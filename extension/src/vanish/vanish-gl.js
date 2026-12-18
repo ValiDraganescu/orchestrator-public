@@ -34,6 +34,10 @@ uniform float uP;
 uniform float uAspect;
 uniform float uNoMask;
 uniform float uHasRoom;
+uniform sampler2D uSea;   // the Sea Floor, live (vanish-sea.js)
+uniform float uSeaOn;
+uniform vec2 uSeaScale;   // crops the sea to fill the frame
+uniform vec2 uEdge;       // where the person mask turns from background to person
 
 float hash(vec2 p) {
   p = fract(p * vec2(123.34, 456.21));
@@ -53,8 +57,11 @@ float fbm(vec2 p) {
 }
 void main() {
   vec3 live = texture(uLive, uv).rgb;
-  vec3 room = uHasRoom > 0.5 ? texture(uRoom, uv).rgb : live;
-  float m = uNoMask > 0.5 ? 1.0 : smoothstep(0.06, 0.35, texture(uMask, uv).r);
+  // With the sea on it is what stands behind you, and what you vanish into.
+  vec3 sea = texture(uSea, (uv - 0.5) * uSeaScale + 0.5).rgb;
+  vec3 back = mix(live, sea, uSeaOn);
+  vec3 room = uSeaOn > 0.5 ? sea : (uHasRoom > 0.5 ? texture(uRoom, uv).rgb : live);
+  float m = uNoMask > 0.5 ? 1.0 : smoothstep(uEdge.x, uEdge.y, texture(uMask, uv).r);
   // dissolve front: grainy noise, biased so the bottom goes first
   float n = fbm(uv * vec2(uAspect, 1.0) * 14.0) * 0.62 + (1.0 - uv.y) * 0.38;
   float e = 0.07;
@@ -65,7 +72,7 @@ void main() {
   vec3 teal = vec3(0.25, 0.95, 0.85);
   vec3 person = mix(live, room, gone);
   person += teal * pow(band, 2.0) * live01 * 0.9;
-  o = vec4(mix(live, person, m), 1.0);
+  o = vec4(mix(back, person, m), 1.0);
 }`;
 
   const PVS = `#version 300 es
@@ -130,7 +137,7 @@ void main() {
       this.prog = program(gl, VS, FS);
       this.pprog = program(gl, PVS, PFS);
       this.u = {};
-      for (const n of ["uLive", "uRoom", "uMask", "uP", "uAspect", "uNoMask", "uHasRoom"]) {
+      for (const n of ["uLive", "uRoom", "uMask", "uP", "uAspect", "uNoMask", "uHasRoom", "uSea", "uSeaOn", "uSeaScale", "uEdge"]) {
         this.u[n] = gl.getUniformLocation(this.prog, n);
       }
       this.quad = gl.createBuffer();
@@ -141,6 +148,10 @@ void main() {
       this.liveTex = texture(gl);
       this.roomTex = texture(gl);
       this.maskTex = texture(gl);
+      this.seaTex = texture(gl);
+      this.sea = null;       // { w, h } of the picture in seaTex, or null: no sea behind you
+      this.seaVersion = -1;
+      this.tight = false;    // the mask hugs the person (a background), not widened (a vanish)
       this.hasRoom = false;
       this.mask = null; // { bytes, w, h }
       this.noMask = true;
@@ -168,6 +179,21 @@ void main() {
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, w, h, 0, gl.RED, gl.UNSIGNED_BYTE, bytes);
       this.mask = { bytes, w, h };
+    }
+
+    // The latest picture of the sea (a VideoFrame), or null for none. It is
+    // uploaded only when its version moved.
+    setSea(frame, version) {
+      if (!frame) { this.sea = null; this.seaVersion = -1; return; }
+      if (version === this.seaVersion) return;
+      const gl = this.gl;
+      gl.activeTexture(gl.TEXTURE3);
+      gl.bindTexture(gl.TEXTURE_2D, this.seaTex);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, frame);
+      gl.activeTexture(gl.TEXTURE0);
+      this.sea = { w: frame.displayWidth, h: frame.displayHeight };
+      this.seaVersion = version;
     }
 
     get busy() { return this.particles.length > 0; }
@@ -245,6 +271,16 @@ void main() {
       gl.uniform1f(this.u.uAspect, w / h);
       gl.uniform1f(this.u.uNoMask, this.noMask || !this.mask ? 1 : 0);
       gl.uniform1f(this.u.uHasRoom, this.hasRoom ? 1 : 0);
+      gl.activeTexture(gl.TEXTURE3);
+      gl.bindTexture(gl.TEXTURE_2D, this.seaTex);
+      gl.uniform1i(this.u.uSea, 3);
+      gl.uniform1f(this.u.uSeaOn, this.sea ? 1 : 0);
+      // cover: the sea fills the frame, cropped on the sides or top and bottom
+      const ra = this.sea ? (w / h) / (this.sea.w / this.sea.h) : 1;
+      gl.uniform2f(this.u.uSeaScale, Math.min(1, ra), Math.min(1, 1 / ra));
+      if (this.tight) gl.uniform2f(this.u.uEdge, 0.35, 0.65);
+      else gl.uniform2f(this.u.uEdge, 0.06, 0.35);
+      gl.activeTexture(gl.TEXTURE2);
       const loc = gl.getAttribLocation(this.prog, "aPos");
       gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
       gl.enableVertexAttribArray(loc);

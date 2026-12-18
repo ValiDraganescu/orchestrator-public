@@ -8,19 +8,25 @@ import OrchestratorCore
 public enum DocsMarkdownPage {
     /// The whole page. `theme` is the first `data-theme` (`system`, `light`, `dark`).
     public static func html(markdown: String, stripsFrontMatter: Bool = true, theme: String = "system") -> String {
-        """
+        let rendered = body(markdown: markdown, stripsFrontMatter: stripsFrontMatter)
+        // Mermaid only on a page that has a diagram: the library is about 5.7 MB.
+        let mermaid = DocsMermaid.hasDiagram(rendered)
+            ? "<script src=\"/app/\(DocsMermaid.asset)\"></script>\n<script>\(DocsMermaid.renderScript)\nwindow.__orcMermaid();</script>"
+            : ""
+        return """
         <!doctype html>
         <html lang="en" data-theme="\(theme)">
         <head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <link rel="stylesheet" href="/app/tokens.css">
-        <style>\(style)</style>
+        <style>\(style)\(DocsMermaid.style)</style>
         </head>
         <body>
         <article class="md">
-        \(body(markdown: markdown, stripsFrontMatter: stripsFrontMatter))
+        \(rendered)
         </article>
+        \(mermaid)
         </body>
         </html>
         """

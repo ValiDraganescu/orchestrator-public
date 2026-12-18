@@ -17,6 +17,7 @@ public enum AppTab: String, Codable, CaseIterable, Identifiable {
     case audio
     case weather
     case wallpaper
+    case video
 
     public var id: String { rawValue }
 
@@ -33,6 +34,7 @@ public enum AppTab: String, Codable, CaseIterable, Identifiable {
         case .audio: return "music.note.list"
         case .weather: return "cloud.sun"
         case .wallpaper: return "water.waves"
+        case .video: return "film"
         }
     }
 
@@ -49,6 +51,7 @@ public enum AppTab: String, Codable, CaseIterable, Identifiable {
         case .audio: return "Audio"
         case .weather: return "Weather"
         case .wallpaper: return "Wallpaper"
+        case .video: return "Video"
         }
     }
 }

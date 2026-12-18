@@ -44,9 +44,14 @@ public final class TerminalStore: ObservableObject {
     /// Persisted as the additive `PersistedStateV5.assistantRoot` field.
     @Published public var assistantRoot: RootProject?
 
-    /// Roots that aren't projects (the Assistant): never in the Projects
-    /// sidebar, full control-plane citizens.
-    public var appHomeRoots: [RootProject] { [assistantRoot].compactMap { $0 } }
+    /// The Video tab's root (`VideoHome`), one agent per video. Like
+    /// `assistantRoot`: not a project, persisted as the additive
+    /// `PersistedStateV5.videoRoot`.
+    @Published public var videoRoot: RootProject?
+
+    /// Roots that aren't projects (the Assistant, Video): never in the
+    /// Projects sidebar, full control-plane citizens.
+    public var appHomeRoots: [RootProject] { [assistantRoot, videoRoot].compactMap { $0 } }
 
     /// Active ordering mode for the **Projects sidebar** (PRD_28).
     /// Persisted as a raw string on `PersistedStateV5.projectSortMode`
@@ -243,7 +248,25 @@ public final class TerminalStore: ObservableObject {
                 // closes their PTYs (which would race the orderly stop).
                 self?.stopAllRuns()
                 self?.killAllRunningProcessGroups()
+                LocalModelServers.shared.stopAll()
             }
+        }
+
+        // The local model servers the app starts stop once no running
+        // agent terminal uses them.
+        LocalModelServers.shared.attach { [weak self] in
+            var out: Set<UUID> = []
+            func walk(_ list: [TerminalSession]) {
+                for s in list {
+                    if s.isRunning, s.isClaudeTerminal, s.engine == .claude, LocalModels.named(s.model) != nil { out.insert(s.id) }
+                    walk(s.children)
+                }
+            }
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                for root in self.roots + self.appHomeRoots { walk(root.children) }
+            }
+            return out
         }
 
         NotificationCenter.default.addObserver(
@@ -292,6 +315,11 @@ public final class TerminalStore: ObservableObject {
             let assistant = Self.rehydrateRoot(pAssistant)
             assistantRoot = assistant
             onRootAdded?(assistant)
+        }
+        if let pVideo = state.videoRoot {
+            let video = Self.rehydrateRoot(pVideo)
+            videoRoot = video
+            onRootAdded?(video)
         }
         // Probe git-repo status for every rehydrated root in the background.
         // Done OFF the main thread so 8+ rapid `git rev-parse` invocations
@@ -425,6 +453,8 @@ public final class TerminalStore: ObservableObject {
                 let mergedEnvSets = pRoot.envSets ?? []
                 if existing.envSets != mergedEnvSets { existing.envSets = mergedEnvSets }
                 if existing.activeEnvSetID != pRoot.activeEnvSetID { existing.activeEnvSetID = pRoot.activeEnvSetID }
+                let mergedIntegration = WorkerIntegration(persisted: pRoot.workerIntegration)
+                if existing.workerIntegration != mergedIntegration { existing.workerIntegration = mergedIntegration }
                 mergeChildren(into: existing, persisted: pRoot.children, projectID: pRoot.id, projectSocketPath: existing.controlSocketPath)
                 let mergedColors = pRoot.worktreeColors ?? [:]
                 if existing.worktreeColors != mergedColors { existing.worktreeColors = mergedColors }
@@ -505,6 +535,12 @@ public final class TerminalStore: ObservableObject {
             // Mismatched ids (a second instance created a different
             // assistant root): keep ours — two assistants can't both own
             // the tab, and ours has the live PTY.
+        }
+        // Video: the live root wins; one only on disk is adopted.
+        if videoRoot == nil, let pVideo = state.videoRoot {
+            let fresh = Self.rehydrateRoot(pVideo)
+            videoRoot = fresh
+            onRootAdded?(fresh)
         }
 
         // ---- Selection follow-up --------------------------------------
@@ -1491,6 +1527,8 @@ public final class TerminalStore: ObservableObject {
         // A favorite terminal's tab goes with it.
         let tabID = session.id.uuidString
         for root in roots where root.isFavoriteTab(tabID) { root.setFavoriteTab(tabID, false) }
+        // So does the tool window it had open (`ProjectNavigation.toolWindows`).
+        for root in roots where root.navigation.toolWindows[tabID] != nil { root.navigation.toolWindows[tabID] = nil }
         if selectedID == session.id {
             selectedID = nil
         }
@@ -1662,10 +1700,19 @@ public final class TerminalStore: ObservableObject {
     /// Throws `RunConfigError.notFound` if no root is open for `projectRoot`
     /// — defensive; the caller's enclosing scope should guarantee it but the
     /// MCP surface will eventually call this for an arbitrary path.
+    ///
+    /// `remember`: the run becomes the project's default in the Runs
+    /// dropdown (`ProjectNavigation.lastRun`). False for an agent's start
+    /// (MCP), so only the operator's own starts move the default.
     @discardableResult
-    public func startRun(projectRoot: String, config: RunConfig, checkout: String? = nil) throws -> RunSession {
+    public func startRun(projectRoot: String, config: RunConfig, checkout: String? = nil,
+                         remember: Bool = true) throws -> RunSession {
         guard let root = rootForProjectRoot(projectRoot) else {
             throw RunConfigError.notFound(projectRoot)
+        }
+        if remember, root.navigation.lastRun != config.name {
+            root.rememberRun(config.name)
+            scheduleSave()
         }
         let existing = runSession(forProjectRoot: projectRoot, configName: config.name, checkout: checkout)
         let run = existing ?? RunSession(
@@ -1710,6 +1757,10 @@ public final class TerminalStore: ObservableObject {
             _ = try? startRun(projectRoot: projectRoot, config: config, checkout: checkout)
             return
         }
+        if let root = rootForProjectRoot(projectRoot), root.navigation.lastRun != config.name {
+            root.rememberRun(config.name)
+            scheduleSave()
+        }
         run.restart(config: config)
     }
 
@@ -1719,6 +1770,39 @@ public final class TerminalStore: ObservableObject {
         guard let run = runSession(forProjectRoot: projectRoot, configName: configName, checkout: checkout) else { return }
         run.dismiss()
         runs.removeAll { $0 === run }
+    }
+
+    /// The runs executing in the worktree at `path`.
+    private func runs(inWorktree path: String, of root: RootProject) -> [RunSession] {
+        let key = WorktreeTeamGrouping.normalize(path)
+        return runs.filter { $0.projectID == root.id && $0.checkoutPath == key }
+    }
+
+    /// Stop and drop every run executing in the worktree at `path`.
+    public func dismissRuns(inWorktree path: String, of root: RootProject) {
+        let gone = runs(inWorktree: path, of: root)
+        guard !gone.isEmpty else { return }
+        for run in gone { run.dismiss() }
+        runs.removeAll { run in gone.contains { $0 === run } }
+    }
+
+    /// The processes of every terminal and run working in the worktree at
+    /// `path`, to wait for once they are told to stop.
+    public func processes(inWorktree path: String, of root: RootProject) -> Set<pid_t> {
+        var shells: [pid_t] = []
+        var adopted: Set<pid_t> = []
+        func walk(_ session: TerminalSession) {
+            // Only the adopted process itself is signalled, not its tree.
+            if let pid = session.externalHostPid { adopted.insert(pid) }
+            if session.isRunning, let pid = session.view?.process?.shellPid { shells.append(pid) }
+            session.children.forEach(walk)
+        }
+        root.sessions(inWorktree: path).forEach(walk)
+        shells += runs(inWorktree: path, of: root).compactMap { run in
+            guard let session = run.session, session.isRunning else { return nil }
+            return session.view?.process?.shellPid
+        }
+        return ProcessTree.pids(under: shells).union(adopted)
     }
 
     /// Drop a specific RunSession from `runs`. Called by `RunSession`'s
@@ -1773,7 +1857,8 @@ public final class TerminalStore: ObservableObject {
             projectManualOrder: projectManualOrder.isEmpty ? nil : projectManualOrder,
             assistantRoot: assistantRoot.map(Self.serializeRoot),
             selectedProjectID: selectedProjectID,
-            starredProjects: starredProjectIDs.isEmpty ? nil : starredProjectIDs
+            starredProjects: starredProjectIDs.isEmpty ? nil : starredProjectIDs,
+            videoRoot: videoRoot.map(Self.serializeRoot)
         )
         // Mute the watcher's reload for the next ~750ms — the atomic
         // rename plus the watcher's own 300ms debounce should both settle
@@ -1869,6 +1954,9 @@ public final class TerminalStore: ObservableObject {
         session.envSetChoice = EnvSetChoice(persisted: p.envSet)
         session.promptQueue = p.promptQueue ?? []
         session.promptQueuePaused = p.promptQueuePaused ?? false
+        session.trackedIssues = p.trackedIssues ?? []
+        session.trackedIssueHighWater = max(p.trackedIssueHighWater ?? 0,
+                                            session.trackedIssues.map(\.number).max() ?? 0)
         session.launchOptions = p.launchOptions ?? .standard
         session.homeworkCheck = p.homeworkCheck.flatMap(HomeworkCheckOverride.init(rawValue:)) ?? .automatic
         session.children = p.children.map {
@@ -1897,6 +1985,7 @@ public final class TerminalStore: ObservableObject {
         project.grokProfile = GrokProfileChoice(persisted: p.grokProfile)
         project.envSets = p.envSets ?? []
         project.activeEnvSetID = p.activeEnvSetID
+        project.workerIntegration = WorkerIntegration(persisted: p.workerIntegration)
         // Terminals directly under a root have TerminalSession.parent = nil —
         // their tree parent is the root, tracked via root.children.
         let socketPath = project.controlSocketPath
@@ -1937,6 +2026,8 @@ public final class TerminalStore: ObservableObject {
             envSet: session.envSetChoice?.persisted,
             promptQueue: session.promptQueue.isEmpty ? nil : session.promptQueue,
             promptQueuePaused: session.promptQueuePaused ? true : nil,
+            trackedIssues: session.trackedIssues.isEmpty ? nil : session.trackedIssues,
+            trackedIssueHighWater: session.trackedIssueHighWater == 0 ? nil : session.trackedIssueHighWater,
             launchOptions: session.launchOptions.isStandard ? nil : session.launchOptions,
             homeworkCheck: session.homeworkCheck == .automatic ? nil : session.homeworkCheck.rawValue
         )
@@ -1963,7 +2054,8 @@ public final class TerminalStore: ObservableObject {
             activeEnvSetID: root.activeEnvSetID,
             sessionTabOrder: root.sessionTabOrder.isEmpty ? nil : root.sessionTabOrder,
             worktreeOwners: root.liveWorktreeOwners.isEmpty ? nil : root.liveWorktreeOwners,
-            favoriteTabs: root.favoriteTabs.isEmpty ? nil : root.favoriteTabs
+            favoriteTabs: root.favoriteTabs.isEmpty ? nil : root.favoriteTabs,
+            workerIntegration: root.workerIntegration.persisted
         )
     }
 

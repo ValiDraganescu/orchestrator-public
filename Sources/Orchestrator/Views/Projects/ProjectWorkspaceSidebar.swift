@@ -4,7 +4,7 @@ import OrchestratorCore
 import OrchestratorCodeIntel
 
 /// The Projects sidebar: the worktree picker, the picked checkout's files,
-/// the Library shelf and the status footers. Agents, terminals and runs are
+/// the status footers (the project's pages are tool windows in the ribbon). Agents, terminals and runs are
 /// tabs over the content (`SessionTabsBar`). All state is the project's own
 /// (`AppState` navigation + `ProjectWorkspaceUI`), so it comes back
 /// unchanged after a project switch.
@@ -28,8 +28,6 @@ struct ProjectWorkspaceSidebar: View {
                     .padding(.bottom, AppShellTokens.paddingS)
             }
             filesZone
-            Divider()
-            LibraryShelf(root: root, workspace: workspace)
             // Footers are platters inside the glass sidebar, no rule.
             CodeIntelFooter(workspace: CodeWorkspaces.shared.workspace(for: WorktreeChoices.filesRoot(for: root, scope: state.worktreeScope)))
             proxyStatusFooter

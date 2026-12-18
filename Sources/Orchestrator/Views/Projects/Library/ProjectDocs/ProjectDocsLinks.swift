@@ -40,7 +40,6 @@ enum ProjectDocsLinks {
         switch page {
         case .features: return .features(projectPath: projectPath)
         case .knowledge: return .knowledge(projectPath: projectPath)
-        case .issues: return .issues(projectPath: projectPath)
         case .tree: return .projectTree(projectPath: projectPath)
         }
     }

@@ -1,7 +1,8 @@
 import Foundation
 
 /// BIP-173 bech32 (checksum constant 1, not bech32m), as age uses it for
-/// `age1…` recipients and `AGE-SECRET-KEY-1…` identities. Unlike BIP-173,
+/// `age1…` / `age1pq1…` recipients and `AGE-SECRET-KEY-1…` /
+/// `AGE-SECRET-KEY-PQ-1…` identities. Unlike BIP-173,
 /// age puts no 90-character cap on the string. Decoding accepts all
 /// lowercase or all uppercase (never mixed).
 enum Bech32 {

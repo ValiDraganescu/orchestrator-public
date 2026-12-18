@@ -28,8 +28,7 @@ struct MockTerminal: View {
 /// shared `EmptyState` primitive with three spawn CTAs.
 struct EmptyProjectView: View {
     var onSpawn: (String) -> Void
-    /// Turns the treemap on. `ProjectContentPane.content` passes
-    /// `{ state.treemapVisible = true }` — a closure action, not a body write.
+    /// Opens the treemap (a closure action, not a body write).
     var onTreemap: () -> Void = {}
 
     var body: some View {

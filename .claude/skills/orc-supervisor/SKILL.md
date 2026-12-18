@@ -1,6 +1,6 @@
 ---
 name: orc-supervisor
-description: Supervise a feature end to end, by yourself, from discovery and design, through the user's approval of the plan and the design, to the build, the check, the merge and the release, with the feature's docs kept in the project's docs folder (Library ▸ Features). Use when the user says supervise, or a feature is ready to build.
+description: Supervise a feature end to end, by yourself, from discovery and design, through the user's approval of the plan and the design, to the build, the check, the merge and the release, with the feature's docs kept in the project's docs folder (the Features tool window). Use when the user says supervise, or a feature is ready to build.
 ---
 
 # Supervising a feature
@@ -25,9 +25,9 @@ This skill is the same in every project. Everything specific to this one is in i
 
 The project has ONE docs folder. Call `docs_info` first: it returns `state`, `path` (`<docs>` below), `features_path`, `knowledge_path`, `profile_path` and `branch`.
 
-- When `state` is not `ready`, stop and tell the user to set the docs up in Library ▸ Features.
+- When `state` is not `ready`, stop and tell the user to set the docs up in the Features tool window.
 - Edit the files in place under `<docs>` with ordinary file tools, from any checkout or worktree. The app commits them on its own: never keep a copy of a docs file in a worktree, and never run git in that folder.
-- The user reads everything in the Orchestrator app: Library ▸ Features and Library ▸ Knowledge.
+- The user reads everything in the Orchestrator app: the Features and Knowledge tool windows in the ribbon.
 
 ## Authority
 
@@ -54,7 +54,7 @@ You decide. Technical, product, UX, copy and default-value questions all get a d
 
 ## The feature folder
 
-Every feature's shared memory is its folder, `<docs>/features/<feature>/`, shown to the user as tabs in Library ▸ Features ▸ <feature>: Feature information, Design, How it works, Decisions, Security and Resolved issues. `docs_feature_create` starts it from the template; keep it by [docs.md](docs.md), and read that file before writing the first file. Answer architecture questions in `how-it-works.html` and point to its tab from chat.
+Every feature's shared memory is its folder, `<docs>/features/<feature>/`, shown to the user as tabs in the Features tool window ▸ <feature>: Feature information, Design, How it works, Decisions, Security and Resolved issues. `docs_feature_create` starts it from the template; keep it by [docs.md](docs.md), and read that file before writing the first file. Answer architecture questions in `how-it-works.html` and point to its tab from chat.
 
 The folder is also the user's channel to you: they write in chat or comment on its pages. Every piece of feedback is acted on and recorded as a message in a Resolved issues thread, together with your answer (see "The user's feedback" in [docs.md](docs.md)).
 
@@ -63,8 +63,6 @@ Besides the tab files, the folder may hold:
 - `spike.md`: platform facts a spike measured, with the date and how it was run.
 - `qa-report.md`: what the check showed for each line of the Done when list.
 - `edge-cases.md`: the edge cases whose tests wait for the user ([tests.md](tests.md)).
-
-The project's Issues tracker is the user's. Touch it only when the user asks you to, and then read [issues.md](issues.md) first.
 
 ## The knowledge base
 
@@ -126,7 +124,7 @@ Done when the design skill's critique and screenshot pass have run on the design
 
 The build starts only with the user's explicit approval of the plan and the design. This is a hard stop, not a courtesy: being told to "supervise" or "build" a feature is not approval, and neither is silence.
 
-1. Set `**Status**` to `Approval` and send the user one message: the feature is ready for approval, with where to look (Library ▸ Features ▸ <feature> ▸ Feature information for the Done when list and the Plan, ▸ Design for the screens, ▸ Decisions and ▸ Security for what you decided), and the few decisions most worth a second look. Ask in plain text, never with AskUserQuestion.
+1. Set `**Status**` to `Approval` and send the user one message: the feature is ready for approval, with where to look (the Features tool window ▸ <feature> ▸ Feature information for the Done when list and the Plan, ▸ Design for the screens, ▸ Decisions and ▸ Security for what you decided), and the few decisions most worth a second look. Ask in plain text, never with AskUserQuestion.
 2. Wait. Don't create the feature branch or a worktree, and don't write code while you wait. Answering the user's questions and comments is fine.
 3. When the user asks for changes, make them (a new decision, a changed design screen with its screenshot pass, an edited Done when line or Plan), record them as usual, and ask for approval again on the changed version.
 4. Approval is the user saying so, in chat or in a comment on the feature, for the plan and the design together, or for each one. Record it in `decisions.md` as its own decision (`## Dn: Plan and design approved`: who, when, which version, any conditions they set), set `**Status**` to `Building`, and go to step 4. When the session is not on Opus, suggest the switch once: "The build runs best on Opus: type `/model opus` to switch."

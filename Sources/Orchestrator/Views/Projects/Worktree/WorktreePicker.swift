@@ -324,7 +324,7 @@ private struct WorktreeChoiceLabel: View {
                 }
                 .scaledFont(.system(size: 10, weight: .semibold))
                 .foregroundStyle(.red)
-                .help("Brings in \(introduced) known vulnerabilit\(introduced == 1 ? "y" : "ies") the main branch doesn't have (Library ▸ Security)")
+                .help("Brings in \(introduced) known vulnerabilit\(introduced == 1 ? "y" : "ies") the main branch doesn't have (the Security tool window)")
             }
         }
     }

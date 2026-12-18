@@ -131,6 +131,8 @@
       this.waveBox.parentElement.title = "Wave bye (open hand, side to side) to vanish / come back";
       this.fishBox = mk("fish", "🐟");
       this.fishBox.parentElement.title = "Fish swim across your camera, in front of you and behind you";
+      this.seaBox = mk("sea", "🌊");
+      this.seaBox.parentElement.title = "Your Orchestrator Sea Floor wallpaper, live, as your background";
       this.muteBox = mk("mute", "Mute mic while gone");
       opts.appendChild(el("span", "kbd", "⌥⇧V"));
       card.appendChild(opts);
@@ -208,6 +210,7 @@
       this.palmBox.checked = s.palm !== false;
       this.waveBox.checked = s.wave !== false;
       this.fishBox.checked = !!s.fish;
+      this.seaBox.checked = !!s.sea;
       this.muteBox.checked = !!s.mute;
       if (s.pos) this.place(s.pos);
       this.card.classList.toggle("hidden", !!s.collapsed);

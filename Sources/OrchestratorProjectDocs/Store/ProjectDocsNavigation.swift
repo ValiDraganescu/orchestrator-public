@@ -1,15 +1,14 @@
 import Foundation
 
-/// The Library pages of the project docs. The Project tree is listed only for a project whose
+/// The project docs' tool windows. The Project tree is listed only for a project whose
 /// profile names a `tree` module (`ProjectTreeStore.hasModule`).
 public enum ProjectDocsPage: String, CaseIterable, Sendable {
-    case features, knowledge, issues, tree
+    case features, knowledge, tree
 
     public var title: String {
         switch self {
         case .features: return "Features"
         case .knowledge: return "Knowledge"
-        case .issues: return "Issues"
         case .tree: return "Project tree"
         }
     }
@@ -33,18 +32,7 @@ public enum DocsContentWidth: Int, CaseIterable, Sendable {
     public var label: String { self == .fill ? "Fit" : String(rawValue) }
 }
 
-/// The order the Issues table is shown in.
-public enum IssueSort: String, CaseIterable, Sendable {
-    /// As the file lists them (most severe first, by the tracker's own rule).
-    case table
-    case idAscending, idDescending
-    /// Major first.
-    case severityDescending
-    /// Note first.
-    case severityAscending
-}
-
-/// The period the Analytics page of Library ▸ Knowledge reports on.
+/// The period the Analytics page of the Knowledge tool window reports on.
 public enum KnowledgeAnalyticsPeriod: Int, CaseIterable, Sendable {
     case week = 7
     case month = 30
@@ -102,7 +90,7 @@ public struct KnowledgeAnalyticsSort: Equatable, Sendable {
 }
 
 /// Where the operator was inside one project's docs pages: the picked feature and its tab, the
-/// picked knowledge document, the Issues filters. One per project (`ProjectDocsStore.navigation(for:)`),
+/// picked knowledge document. One per project (`ProjectDocsStore.navigation(for:)`),
 /// so leaving a project and coming back lands on the same thing ("Navigation state belongs to the
 /// place"). In memory; it lasts until the app quits.
 @MainActor
@@ -140,6 +128,11 @@ public final class ProjectDocsNavigation: ObservableObject {
     /// Whether the feature list is open over the page, when the pane is too narrow to keep it beside.
     @Published public var showsFeatureList = false
 
+    // MARK: Artifacts
+
+    /// The open artifact (`artifacts/<slug>/`); nil shows the list.
+    @Published public var artifactSlug: String?
+
     // MARK: Knowledge
 
     /// The open document; nil shows the list.
@@ -165,19 +158,6 @@ public final class ProjectDocsNavigation: ObservableObject {
     @Published public var analyticsNudgeAgent: KnowledgeAnalyticsAgent?
     /// The Nudges row that is open (`HomeworkNudgeRecord.id`).
     @Published public var analyticsOpenNudge: Int64?
-
-    // MARK: Issues
-
-    /// The tag filter (`severity:major`, …): OR within a group, AND across groups.
-    @Published public var issueTags: [String] = []
-    /// The archive's own tag filter, so a filter on the open rows never hides the closed ones.
-    @Published public var archiveIssueTags: [String] = []
-    @Published public var issueSort: IssueSort = .table
-    @Published public var issueQuery = ""
-    /// Open rows, or the archive.
-    @Published public var showsIssueArchive = false
-    /// The row whose thread is open.
-    @Published public var issueID: String?
 
     // MARK: Project tree
 
@@ -290,11 +270,6 @@ public final class ProjectDocsNavigation: ObservableObject {
             }
             pendingAnchor = link.anchor
             return .knowledge
-        case .issues(let file):
-            showsIssueArchive = file == IssueTracker.archiveFile
-            if file == IssueTracker.threadsFile, let anchor = link.anchor { issueID = anchor }
-            pendingAnchor = link.anchor
-            return .issues
         case .other:
             return nil
         }

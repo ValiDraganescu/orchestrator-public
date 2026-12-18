@@ -2,6 +2,8 @@
 #   1 blue tang (Paracanthurus hepatus)        2 clownfish (Amphiprion ocellaris)     3 yellow tang (Zebrasoma flavescens)
 #   4 powder blue tang (Acanthurus leucosternon)   5 regal angelfish (Pygoplites diacanthus)
 #   6 bicolor angelfish (Centropyge bicolor)   7 raccoon butterflyfish (Chaetodon lunula)
+# and the hunter among them, as reef8.mesh: a great barracuda (Sphyraena barracuda). Its kind in the mesh is 9: 8 is
+# the fishing tackle's (make_tackle.py).
 # In the layout of the neon tetra (make_fish.py): one unit long, nose at x = +0.5, the tail's end at x = -0.5, y up,
 # z to its left side; and the same fields, but `part` is 8 x the kind of fish + the part:
 #   0 body, 1 tail fin, 2 back fin, 3 anal fin, 4 belly fins, 5 breast fins, 7 an eye
@@ -25,8 +27,9 @@ def curve(points, s):
 class Fish:
     """A fish's outline from the side: its back and its belly from the nose (s = 0) to the root of the tail, how
     wide it is, and its fins."""
-    def __init__(self, kind, top, bot, wide, end, sharp, tail, back, anal, breast, belly, eye):
+    def __init__(self, kind, top, bot, wide, end, sharp, tail, back, anal, breast, belly, eye, name=None):
         self.kind, self.topP, self.botP, self.wideP, self.end, self.sharp = kind, top, bot, wide, end, sharp
+        self.name = name or f'reef{kind}.mesh'
         self.tail, self.back, self.anal, self.breast, self.belly, self.eye = tail, back, anal, breast, belly, eye
     def top(self, s): return curve(self.topP, s)
     def bottom(self, s): return curve(self.botP, s)
@@ -141,7 +144,7 @@ def make(F, rings=56, A=36):
     away = V[:, 0:3] - np.c_[V[:, 0], mid, np.zeros(len(V))]
     flip = ((part == 0) | (part == 7)) & (np.einsum('ij,ij->i', V[:, 3:6], away) < 0)
     V[flip, 3:6] *= -1
-    name = f'reef{F.kind}.mesh'
+    name = F.name
     with open(f'{out}/{name}', 'wb') as f:
         f.write(struct.pack('<II', len(V), I.size)); f.write(V.tobytes()); f.write(I.astype('<u4').tobytes())
     print(f'{name}: {len(I)} triangles, {len(V)} points, x {V[:, 0].min():.3f} to {V[:, 0].max():.3f}, y {V[:, 1].min():.3f} to {V[:, 1].max():.3f}, z to {V[:, 2].max():.3f}, eye {F.eye}')
@@ -229,4 +232,23 @@ butterfly = Fish(7, BFLY_TOP, BFLY_BOT, YTANG_WIDE, 0.82, 1.05,
     anal=(0.440, 0.800, 24, lobe(0.055, 0.085), lambda t: 78 - 60 * t ** 1.4),
     breast=(0.265, -0.030, 0.120, 10, -54, pointed), belly=(0.30, 0.100), eye=(0.5 - 0.115, 0.066, 0.023))
 
-for f in (blue_tang, clownfish, yellow_tang, powder_tang, regal_angel, bicolor_angel, butterfly): make(f)
+# The barracuda: a long pike of a fish, a seventh as deep as it is long; a long pointed head, a large eye; two small
+# back fins far apart (one sheet here, flat to the back between them), the second over the anal fin; a forked tail.
+CUDA_TOP = [(0, -0.004), (0.012, 0.004), (0.05, 0.016), (0.10, 0.030), (0.16, 0.044), (0.24, 0.056), (0.34, 0.064), (0.46, 0.066),
+            (0.58, 0.060), (0.68, 0.048), (0.76, 0.034), (0.82, 0.024), (0.86, 0.021), (0.89, 0.021)]
+CUDA_BOT = [(0, -0.018), (0.012, -0.026), (0.05, -0.036), (0.10, -0.045), (0.16, -0.054), (0.24, -0.064), (0.34, -0.070), (0.46, -0.070),
+            (0.58, -0.062), (0.68, -0.050), (0.76, -0.036), (0.82, -0.025), (0.86, -0.021), (0.89, -0.021)]
+CUDA_WIDE = [(0, 0.008), (0.02, 0.022), (0.06, 0.042), (0.12, 0.062), (0.22, 0.082), (0.34, 0.090), (0.50, 0.086), (0.65, 0.066), (0.76, 0.042), (0.86, 0.020), (0.89, 0.018)]
+forked = lambda v: 0.40 + 0.60 * v ** 1.3
+def cuda_back(t):
+    first = 0.060 * sstep(0.0, 0.03, t) * max(1 - t / 0.26, 0) ** 0.8
+    u = (t - 0.66) / 0.34
+    second = 0.064 * sstep(0.0, 0.14, u) * max(1 - u, 0) ** 0.9 if u > 0 else 0.0
+    return first + second - 0.008 * (1 - sstep(0.0, 0.01, first + second))       # (between the two: under the skin)
+barracuda = Fish(9, CUDA_TOP, CUDA_BOT, CUDA_WIDE, 0.86, 1.0,
+    tail=(0.85, 0.019, 34, forked),
+    back=(0.395, 0.775, 40, cuda_back, lambda t: 62 - 26 * t),
+    anal=(0.665, 0.785, 14, lambda t: 0.058 * sstep(-0.05, 0.16, t) * max(1 - t, 0) ** 0.9, lambda t: 62 - 28 * t),
+    breast=(0.265, -0.028, 0.085, 6, -38, pointed), belly=(0.40, 0.050), eye=(0.5 - 0.125, 0.010, 0.017), name='reef8.mesh')
+
+for f in (blue_tang, clownfish, yellow_tang, powder_tang, regal_angel, bicolor_angel, butterfly, barracuda): make(f)

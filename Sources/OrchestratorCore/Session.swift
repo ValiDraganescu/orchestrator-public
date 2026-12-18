@@ -42,7 +42,18 @@ public final class TerminalSession: ObservableObject, Identifiable {
     @Published public var children: [TerminalSession] = []
     @Published public private(set) var isRunning: Bool = false {
         // A dead process can't be waiting on anyone.
-        didSet { if !isRunning && activity != .none { activity = .none } }
+        didSet {
+            if !isRunning && activity != .none { activity = .none }
+            if !isRunning && hasForegroundJob { hasForegroundJob = false }
+        }
+    }
+    /// A plain terminal is running a command (not sitting at its prompt);
+    /// `TerminalHostView.foregroundJobHandler`. Not persisted.
+    @Published public private(set) var hasForegroundJob = false
+
+    /// Interrupts the command a plain terminal is running (SIGINT, like ⌃C).
+    public func interruptForegroundJob() {
+        view?.interruptForegroundJob()
     }
 
     /// What the Claude in this terminal is doing (Team-row badge, dock
@@ -206,6 +217,14 @@ public final class TerminalSession: ObservableObject, Identifiable {
     @Published public var promptQueuePanelOpen = false
     /// Bumped to put the caret in the panel's input (View ▸ Up Next).
     @Published public var promptQueueFocusToken = 0
+    /// Issues this agent identified and tracks for the operator (the
+    /// Issues tool window beside the terminal, the `tracked_issue_*` tools;
+    /// `TrackedIssues/CLAUDE.md`). Persisted
+    /// (`PersistedSessionV5.trackedIssues`).
+    @Published public internal(set) var trackedIssues: [TrackedIssue] = []
+    /// The highest issue number ever given in this terminal, so a removed
+    /// issue's number is never reused. Persisted.
+    public internal(set) var trackedIssueHighWater = 0
     /// Grok only: its prompt accepts input (SessionStart hook seen, or the
     /// 20s fallback). Reset on every spawn by `scheduleGrokStartup`.
     public internal(set) var agentPromptReady = false
@@ -386,6 +405,12 @@ public final class TerminalSession: ObservableObject, Identifiable {
         self.processDelegate = delegate
         v.processDelegate = delegate
         v.cwdHandler = { path in applyCwd(path) }
+        if !isClaudeTerminal {
+            v.foregroundJobHandler = { [weak self] busy in
+                guard let self, self.hasForegroundJob != busy else { return }
+                self.hasForegroundJob = busy
+            }
+        }
         // Compose two responsibilities into the one-shot first-output hook:
         // 1) If a `startupCommand` is set, send it now — the first output
         //    burst is the shell's prompt, meaning `.zshrc` / `.bashrc` /
@@ -580,7 +605,10 @@ public final class TerminalSession: ObservableObject, Identifiable {
             ? resumeID.flatMap { ClaudeBackgroundSessions.liveJobID(sessionID: $0, configDir: claudeConfigDir) }
             : nil
         if let bgJobID { Log.info("Session.scheduleClaudeStartup: \(resumeID ?? "") is a live background session, attaching to \(bgJobID)") }
-        let options = launchOptions
+        let options = launchOptions.fitted(toModel: model)
+        // A local model: the server this terminal uses, started now when
+        // the app runs it and it isn't up (`LocalModelServers`).
+        let localServer = LocalModelServers.shared.acquire(model: model, effort: effort, session: id)
         let claudeCmd = bgJobID.map { ClaudeTerminal.attachCommand(jobID: $0, configDir: claudeConfigDir) } ?? ClaudeTerminal.launchCommand(
             resumeID: resumeID,
             projectDir: cwd,
@@ -590,19 +618,23 @@ public final class TerminalSession: ObservableObject, Identifiable {
             forkFromID: forkFromID,
             configDir: claudeConfigDir,
             docsFolder: AgentDocsFolders.launchFolder(projectID: projectID, session: id),
-            options: options
+            options: options,
+            localServer: localServer
         )
         // Optional prefix (e.g. `pnpm install`) is chained with `&&` so
         // Claude only boots if the prefix succeeds. The user sees install
         // output stream in the same terminal; on failure they get a shell
         // prompt and can retry manually.
+        // A local server the app started may still be loading its model:
+        // the terminal waits for it, like an install prefix.
+        let serverWait = bgJobID == nil ? localServer.flatMap { $0.waits ? ClaudeTerminal.localServerWait($0) : nil } : nil
         let cmd: String = {
-            if let prefix = startupCommandPrefix, !prefix.isEmpty {
-                return "\(prefix) && \(claudeCmd)"
-            }
-            return claudeCmd
+            var steps: [String] = []
+            if let prefix = startupCommandPrefix, !prefix.isEmpty { steps.append(prefix) }
+            if let serverWait { steps.append(serverWait) }
+            return (steps + [claudeCmd]).joined(separator: " && ")
         }()
-        let hasPrefix = (startupCommandPrefix?.isEmpty == false)
+        let hasPrefix = (startupCommandPrefix?.isEmpty == false) || serverWait != nil
 
         // Diagnostic: surface whether the project's prompt-extension was
         // picked up. Shown as a length count rather than the body itself
@@ -806,8 +838,11 @@ public enum ClaudeTerminal {
     /// Dev-channels warning prompt — shown because we spawn with
     /// `--dangerously-load-development-channels`.
     ///
-    /// - Matches today: the warning headline, stripped form
-    ///   `WARNING:Loadingdevelopmentchannels`.
+    /// - Matches today: the start of the warning headline ("WARNING: Loading
+    ///   development channels"), stripped form. Without "channels": a
+    ///   terminal under about 40 columns wraps the headline there, and the
+    ///   matcher drops spaces, not line breaks (the Video tab's agent in a
+    ///   900pt window sat on the dialog, 2026-12-17).
     /// - When it appears: every spawn (fresh or resumed) with channels on
     ///   (`ClaudeLaunchOptions.channels`, the default). With channels off
     ///   the flag isn't passed, there is no dialog, and the TUI-ready
@@ -816,7 +851,9 @@ public enum ClaudeTerminal {
     ///   never reaches its TUI. The TUI-ready matcher (armed only inside
     ///   this dialog's handler) never arms, so the 15s fallback fires and
     ///   the user sees a stuck warning prompt plus a 15s pause.
-    public static let devChannelsDialogNeedle: String = "WARNING:Loadingdevelopmentchannels"
+    ///   Since 2026-12-18 the matcher drops line breaks as well, so a wrap
+    ///   anywhere in the needle no longer hides it.
+    public static let devChannelsDialogNeedle: String = "WARNING:Loadingdevelopment"
 
     /// TUI-ready signal — Claude's prompt is painted and accepting input.
     ///
@@ -877,6 +914,11 @@ public enum ClaudeTerminal {
         // (`claude-session`): they fail on every start. Gone first, so the Lab
         // doesn't take a file holding only those for one already set up.
         var changed = pruneStaleOrcHooks(&hooks)
+        // The checker script is the app's own (`<AppName>/hooks`, never the
+        // other app's): refreshed on every launch, the Lab's too. Until
+        // 2026-12-18 the Lab's return below skipped it, so a project the Lab
+        // had set up kept running the script of the Lab's first launch.
+        let denylistScript = BashDenylistHook.installShared()
         // The hooks file is shared with the daily driver. The Lab leaves one
         // it already set up alone: its agents still reach the Lab, because
         // `orc` routes by `$ORCHESTRATOR_SOCKET`, not by which bundle it is.
@@ -908,10 +950,9 @@ public enum ClaudeTerminal {
                 changed = true
             }
         }
-        // Bash denylist: install/refresh the shared checker script +
-        // editable pattern file, then point a PreToolUse (matcher: Bash)
-        // hook at it so dangerous commands are denied before they run.
-        let denylistScript = BashDenylistHook.installShared()
+        // Bash denylist: point a PreToolUse (matcher: Bash) hook at the
+        // checker script installed above, so dangerous commands are denied
+        // before they run.
         if mergeDenylistHook(&hooks, scriptPath: denylistScript) {
             changed = true
         }
@@ -1190,22 +1231,22 @@ public enum ClaudeTerminal {
         return FileManager.default.fileExists(atPath: path) ? id : nil
     }
 
-    /// Claude Code's encoding for `~/.claude/projects/<dir>/` — replaces `/`
-    /// (and `.`) with `-`. Empirically matches a live `~/.claude/projects`
-    /// listing on macOS.
+    /// Claude Code's encoding for `~/.claude/projects/<dir>/`: every
+    /// character but an ASCII letter or digit becomes `-`. Empirically
+    /// matches a live `~/.claude/projects` listing on macOS.
     public static func encodeProjectPath(_ path: String) -> String {
         let stripped = path.hasSuffix("/") && path.count > 1 ? String(path.dropLast()) : path
         var out = ""
         for ch in stripped {
-            // Claude Code folds `/`, `.`, AND `_` to `-` (uppercase and
-            // digits are preserved — verified against a live
-            // `~/.claude/projects` listing). A path like
-            // `…/bookings_api` becomes `…-bookings-api`
-            // on disk; dropping the `_` case here pointed the transcript
-            // watcher (and `--resume` resolution) at a non-existent file for
-            // every underscore-containing project.
-            if ch == "/" || ch == "." || ch == "_" { out.append("-") }
-            else { out.append(ch) }
+            // Claude Code keeps ASCII letters and digits and turns every
+            // other character into `-` (all 234 folders of this Mac's
+            // `projects/` hold only those, 2026-12-18). Folding only `/`,
+            // `.` and `_` missed the space of "Application Support": the
+            // Assistant's and the Video tab's agents, homed there, never
+            // found their transcript, so every app launch started them on a
+            // new conversation. Underscores had done the same before.
+            if ch.isASCII, ch.isLetter || ch.isNumber { out.append(ch) }
+            else { out.append("-") }
         }
         return out
     }
@@ -1234,7 +1275,11 @@ public enum ClaudeTerminal {
     /// `env` because `orc adopt` runs `exec <command>`, and a bare
     /// `VAR=x` word after `exec` is taken as the program name ("no such
     /// file or directory: CLAUDE_CONFIG_DIR=…").
-    public static func launchCommand(resumeID: String?, projectDir: String? = nil, agent: String? = nil, model: String? = nil, effort: String? = nil, forkFromID: String? = nil, configDir: String? = nil, docsFolder: String? = nil, options: ClaudeLaunchOptions = .standard) -> String {
+    public static func launchCommand(resumeID: String?, projectDir: String? = nil, agent: String? = nil, model: String? = nil, effort: String? = nil, forkFromID: String? = nil, configDir: String? = nil, docsFolder: String? = nil, options: ClaudeLaunchOptions = .standard, localServer: LocalModelEndpoint? = nil) -> String {
+        // A local model (`LocalModels`): the options it can run with, and
+        // the server's address among the `env` assignments.
+        let local = LocalModels.named(model)
+        let options = options.fitted(toModel: model)
         var parts = ["claude"]
         if let forkFromID {
             parts.append(contentsOf: ["--resume", forkFromID, "--fork-session"])
@@ -1279,17 +1324,31 @@ public enum ClaudeTerminal {
         }
         // Same precedence for effort: the CLI flag outranks the agent file's
         // `effort:` frontmatter.
-        if let effort, !effort.isEmpty {
+        // A local model's thinking is set on its server, not per request.
+        if let effort, !effort.isEmpty, local == nil {
             parts.append(contentsOf: ["--effort", effort])
         }
         // The one place the appended system prompt is assembled: the
         // project's prompt extension, then the docs block when the docs are
         // ready (`AgentDocsPrompt`).
         let docs = docsFolder.flatMap { $0.isEmpty ? nil : $0 }
-        if let extensionBody = AgentDocsPrompt.extended(projectDir.flatMap(readPromptExtension(at:)), docsFolder: docs) {
+        // A local agent also learns how to answer the messages typed into
+        // its prompt (it has no channel).
+        let ownPrompt = [projectDir.flatMap(readPromptExtension(at:)), local == nil ? nil : LocalModels.channelGuidance]
+            .compactMap { $0 }.joined(separator: "\n\n")
+        if let extensionBody = AgentDocsPrompt.extended(ownPrompt.isEmpty ? nil : ownPrompt, docsFolder: docs) {
             parts.append(contentsOf: ["--append-system-prompt", extensionBody])
         }
-        return envPrefixed(parts, configDir: configDir, extraEnv: options.environment)
+        let localEnv = (local.map { $0.environment(localServer ?? $0.ownEndpoint) } ?? []).map { "\($0.name)=\(shellQuote($0.value))" }
+        return envPrefixed(parts, configDir: configDir, extraEnv: options.environment + localEnv)
+    }
+
+    /// Typed before `claude` for a local server the app started: waits in
+    /// the terminal until its `/health` answers 200 (503 while the model
+    /// loads).
+    static func localServerWait(_ endpoint: LocalModelEndpoint) -> String {
+        let health = shellQuote(endpoint.baseURL + "/health")
+        return "{ echo 'Waiting for the local model at \(endpoint.baseURL)'; until curl -sf -o /dev/null -m 2 \(health); do sleep 1; done; }"
     }
 
     /// `claude attach <jobID>` under the same env as `launchCommand`: the

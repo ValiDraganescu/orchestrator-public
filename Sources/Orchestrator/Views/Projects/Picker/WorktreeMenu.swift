@@ -96,8 +96,8 @@ struct WorktreeMenuItems: View {
     private func deleteWithoutMerging(_ target: WorktreeCleanupTarget) {
         let sessions = root.sessions(inWorktree: target.worktreePath).count
         guard WorktreeActions.confirmDeleteWithoutMerging(target, sessions: sessions) else { return }
-        WorktreeActions.deleteWithoutMerging(target, store: store, state: state) { error in
-            if let error { WorktreeActions.reportFailure(error) }
+        WorktreeActions.deleteWithoutMerging(target, store: store, state: state) { failure in
+            if let failure { WorktreeActions.reportFailure(failure.message) }
         }
     }
 

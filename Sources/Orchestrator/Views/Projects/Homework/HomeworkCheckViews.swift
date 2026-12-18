@@ -26,7 +26,7 @@ struct HomeworkTabSymbol: View {
 }
 
 /// "Homework Check ▸" in an agent's menu: Automatic (with what it means now), Always On, Off,
-/// and Show Nudges, which opens Library ▸ Knowledge ▸ Analytics on this agent's nudges.
+/// and Show Nudges, which opens the Knowledge tool window ▸ Analytics on this agent's nudges.
 struct HomeworkCheckMenu: View {
     @ObservedObject var session: TerminalSession
     @EnvironmentObject private var store: TerminalStore
@@ -47,7 +47,7 @@ struct HomeworkCheckMenu: View {
                 item(.off, "Off")
                 Divider()
                 Button("Show Nudges") { HomeworkNudgesLink.show(session, store: store, docs: docs, state: state) }
-                    .help("Library \u{25B8} Knowledge \u{25B8} Analytics \u{25B8} Nudges, this agent's")
+                    .help("Knowledge \u{25B8} Analytics \u{25B8} Nudges in the ribbon, this agent's")
             }
         }
     }
@@ -64,7 +64,7 @@ struct HomeworkCheckMenu: View {
     }
 }
 
-/// Show Nudges: the agent's project's Library ▸ Knowledge, on Analytics, on the Nudges table
+/// Show Nudges: the agent's project's Knowledge tool window, on Analytics, on the Nudges table
 /// narrowed to the agent. Both navigations are the project's own (`ProjectDocsNavigation`, the
 /// project's selection), so leaving and coming back lands there again.
 @MainActor

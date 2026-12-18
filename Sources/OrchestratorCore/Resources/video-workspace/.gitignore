@@ -1,0 +1,7 @@
+cache/
+projects/*/renders/
+__pycache__/
+.DS_Store
+projects/*/sources.json
+projects/*/media/
+library/

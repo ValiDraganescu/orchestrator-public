@@ -98,6 +98,21 @@ public struct ClaudeLaunchOptions: Codable, Hashable, Sendable {
 
     public var isStandard: Bool { self == .standard }
 
+    /// The options a launch on `model` really gets. A local model
+    /// (`LocalModels`) runs without channels (Claude Code 2.1.337 ignores
+    /// the flag off Anthropic's API: "Channels are not currently
+    /// available"; messages are then typed into the prompt, `TypedInbox`),
+    /// without Code Mode (it needs Anthropic's API) and without Chrome.
+    /// The permission mode stays as picked.
+    public func fitted(toModel model: String?) -> ClaudeLaunchOptions {
+        guard LocalModels.named(model) != nil else { return self }
+        var out = self
+        out.codeMode = false
+        out.channels = false
+        out.chrome = false
+        return out
+    }
+
     /// Claude in Chrome as launched: off while Code Mode is on.
     public var usesChrome: Bool { chrome && !codeMode }
 

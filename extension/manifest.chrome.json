@@ -113,6 +113,7 @@
         "src/vanish/vanish-core.js",
         "src/vanish/vanish-fish.js",
         "src/vanish/vanish-gl.js",
+        "src/vanish/vanish-sea.js",
         "src/vanish/vanish-panel.js",
         "src/vanish/vanish-cam.js"
       ],

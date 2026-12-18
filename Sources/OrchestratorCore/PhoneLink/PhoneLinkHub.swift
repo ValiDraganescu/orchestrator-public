@@ -10,8 +10,11 @@ import SystemConfiguration
 ///
 /// - Listens only while at least one device is paired (or a pairing QR is
 ///   open), so an unpaired Mac exposes nothing on the network.
-/// - A connection's first request must be `meta/hello` with a proof made
-///   from that device's secret; everything else is refused before it.
+/// - A connection starts with `meta/kex` (forward-secret session keys,
+///   `LinkKeyExchange.swift`) then `meta/hello`, whose proof is made from
+///   that device's secret; everything else is refused before the hello. A
+///   phone from before `meta/kex` starts with the hello and is let in on
+///   TLS-PSK alone (logged, shown in Settings → iPhone).
 /// - Vault verbs go to `VaultHubStore`; a change from one device becomes a
 ///   `vault/event` to every other connected device and, for phone changes,
 ///   to the Mac's own vault (`vaultChannel.vaultEvents`).
@@ -50,9 +53,24 @@ public final class PhoneLinkHub: ObservableObject {
     }
 
     @Published public private(set) var listenerState: ListenerState = .off("Not started")
-    @Published public private(set) var devices: [PairedDevice] = []
+    @Published public private(set) var devices: [PairedDevice] = [] {
+        didSet { kexSecrets.replace(with: devices) }
+    }
     @Published public private(set) var connectedDeviceIDs: Set<String> = []
+    /// How each connected device's session is protected.
+    @Published public private(set) var connectionSecurity: [String: LinkSecurity] = [:]
     @Published public private(set) var pendingPairing: PendingPairing?
+    /// This Mac's address on the user's tailnet, set by `PhoneLinkRemote`
+    /// (OrchestratorTailnet) while Away from home is on and signed in. Every
+    /// hello carries it and connected phones hear of each change, so a phone
+    /// paired at home learns where to find the Mac away from it.
+    @Published public private(set) var remoteEndpoint: LinkRemoteEndpoint?
+
+    /// The port the listener is on now; the tailnet listener forwards here.
+    public var listeningPort: UInt16? {
+        if case .listening(let port) = listenerState { return port }
+        return nil
+    }
 
     public let vaultChannel: HubVaultChannel
     public let macID: String
@@ -63,6 +81,8 @@ public final class PhoneLinkHub: ObservableObject {
     private var sessions: [ObjectIdentifier: Session] = [:]
     private let queue = DispatchQueue(label: "orchestrator.phonelink.hub")
     private var started = false
+    /// The paired secrets for `meta/kex`, which runs on `queue`.
+    private nonisolated let kexSecrets = LinkSecretTable()
 
     private static let portKey = "OrchestratorPhoneLinkPort"
 
@@ -150,7 +170,19 @@ public final class PhoneLinkHub: ObservableObject {
             sessions[key] = nil
         }
         connectedDeviceIDs.remove(deviceID)
+        connectionSecurity[deviceID] = nil
         restartListener()
+    }
+
+    /// Set or clear the tailnet address (`PhoneLinkRemote`) and tell every
+    /// connected phone.
+    public func setRemoteEndpoint(_ endpoint: LinkRemoteEndpoint?) {
+        guard endpoint != remoteEndpoint else { return }
+        remoteEndpoint = endpoint
+        guard let body = try? LinkJSON.encode(LinkRemoteNotice(remote: endpoint)) else { return }
+        for session in sessions.values where session.deviceID != nil {
+            session.peer.sendEvent(LinkStream.meta, body)
+        }
     }
 
     // MARK: - Listener
@@ -218,6 +250,13 @@ public final class PhoneLinkHub: ObservableObject {
         let session = Session(peer: peer)
         let key = ObjectIdentifier(session)
         sessions[key] = session
+        let secrets = kexSecrets
+        peer.setKeyExchangeResponder { request in
+            guard let secret = secrets.secret(for: request.deviceID) else {
+                throw LinkError(code: "unauthenticated", message: "This device isn't paired with this Mac.")
+            }
+            return try LinkKex.respond(to: request, secret: secret)
+        }
         peer.start(onState: { [weak self] state in
             guard case .closed = state else { return }
             Task { @MainActor in self?.sessionClosed(key) }
@@ -231,6 +270,7 @@ public final class PhoneLinkHub: ObservableObject {
         guard let session = sessions.removeValue(forKey: key) else { return }
         if let id = session.deviceID, !sessions.values.contains(where: { $0.deviceID == id }) {
             connectedDeviceIDs.remove(id)
+            connectionSecurity[id] = nil
         }
     }
 
@@ -238,7 +278,7 @@ public final class PhoneLinkHub: ObservableObject {
 
     private func handle(_ envelope: LinkEnvelope, session key: ObjectIdentifier) async throws -> LinkJSON {
         guard let session = sessions[key] else { throw LinkError.notConnected }
-        if envelope.stream == LinkStream.meta, envelope.type == "hello" {
+        if envelope.stream == LinkStream.meta, envelope.type == LinkVerb.hello {
             return try hello(envelope.payload, session: session)
         }
         guard let deviceID = session.deviceID else {
@@ -266,6 +306,19 @@ public final class PhoneLinkHub: ObservableObject {
               LinkSecret.helloProof(secret: secret, deviceID: hello.deviceID) == hello.proof else {
             throw LinkError(code: "unauthenticated", message: "This device isn't paired with this Mac.")
         }
+        guard session.deviceID == nil else {
+            throw LinkError(code: "already_hello", message: "This connection already said hello.")
+        }
+        // A secured session's hello must come from the device the key
+        // exchange was for.
+        let kexDevice = session.peer.keyExchangeDeviceID
+        if let kexDevice, kexDevice != hello.deviceID {
+            throw LinkError(code: "unauthenticated", message: "The hello doesn't match the key exchange.")
+        }
+        let security = session.peer.security
+        if security == .legacy {
+            Log.info("PhoneLinkHub: \(hello.deviceName) connected without forward secrecy (its Orchestrator predates meta/kex; TLS-PSK only)")
+        }
         let now = Date()
         if devices[index].confirmedAt == nil { devices[index].confirmedAt = now }
         devices[index].name = hello.deviceName
@@ -273,8 +326,9 @@ public final class PhoneLinkHub: ObservableObject {
         registry.save(devices)
         session.deviceID = hello.deviceID
         connectedDeviceIDs.insert(hello.deviceID)
+        connectionSecurity[hello.deviceID] = security
         if pendingPairing?.code.deviceID == hello.deviceID { pendingPairing = nil }
-        return try LinkJSON.encode(LinkHelloResult(macID: macID, macName: macName))
+        return try LinkJSON.encode(LinkHelloResult(macID: macID, macName: macName, remote: remoteEndpoint))
     }
 
     private func vault(_ envelope: LinkEnvelope, from deviceID: String) async throws -> LinkJSON {
@@ -316,7 +370,7 @@ public final class PhoneLinkHub: ObservableObject {
             return try LinkJSON.encode(result)
         case "set_salt":
             let request = try decode(payload, VaultSetSaltRequest.self)
-            let result = try await channel.store().setSalt(request.salt, baseRev: request.baseRev)
+            let result = try await channel.store().setSalt(request.salt, baseRev: request.baseRev, keyring: request.keyring)
             changed(.saltUpdated(rev: result.rev), by: deviceID)
             return try LinkJSON.encode(result)
         default:
@@ -429,8 +483,8 @@ public final class HubVaultChannel: VaultSyncChannel, @unchecked Sendable {
         return result
     }
 
-    public func setSalt(_ salt: String, baseRev: Int64?) async throws -> VaultRevResult {
-        let result = try await store().setSalt(salt, baseRev: baseRev)
+    public func setSalt(_ salt: String, baseRev: Int64?, keyring: VaultKeyringInfo?) async throws -> VaultRevResult {
+        let result = try await store().setSalt(salt, baseRev: baseRev, keyring: keyring)
         await announce(.saltUpdated(rev: result.rev))
         return result
     }
@@ -459,5 +513,27 @@ public final class HubVaultChannel: VaultSyncChannel, @unchecked Sendable {
 
     private func announce(_ event: VaultEvent) async {
         await MainActor.run { hub?.changed(event, by: nil) }
+    }
+}
+
+/// Device id → pairing secret, readable off the main actor (the hub's
+/// `meta/kex` responder runs on the listener queue). Mirrors `devices`.
+final class LinkSecretTable: @unchecked Sendable {
+    private let lock = NSLock()
+    private var secrets: [String: Data] = [:]
+
+    func replace(with devices: [PairedDevice]) {
+        var next: [String: Data] = [:]
+        for device in devices {
+            if let secret = device.secretData { next[device.id] = secret }
+        }
+        lock.lock()
+        secrets = next
+        lock.unlock()
+    }
+
+    func secret(for deviceID: String) -> Data? {
+        lock.lock(); defer { lock.unlock() }
+        return secrets[deviceID]
     }
 }

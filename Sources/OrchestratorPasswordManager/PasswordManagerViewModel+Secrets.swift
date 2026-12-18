@@ -64,7 +64,7 @@ extension PasswordManagerViewModel {
     func computePasswordHealth(_ entries: [PasswordEntry]) {
         guard let key = database.encryptionKey else { return }
         let fingerprintKey = HKDF<SHA256>.deriveKey(
-            inputKeyMaterial: SymmetricKey(data: key),
+            inputKeyMaterial: SymmetricKey(data: key.current),
             info: Data("orchestrator-password-fingerprint-v1".utf8),
             outputByteCount: 32)
         for entry in entries {

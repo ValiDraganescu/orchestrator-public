@@ -21,7 +21,7 @@ struct ModelEffortPickers: View {
             }
             .onChange(of: model) { _, _ in fitEffort() }
         }
-        if AgentLaunchCatalog.supportsEffort(engine) {
+        if AgentLaunchCatalog.supportsEffort(engine), !AgentLaunchCatalog.efforts(engine, model: model).isEmpty {
             Picker("Effort", selection: $effort) {
                 ForEach(options(AgentLaunchCatalog.efforts(engine, model: model), current: effort), id: \.self) { value in
                     Text(value.isEmpty ? "Default" : value).tag(value)

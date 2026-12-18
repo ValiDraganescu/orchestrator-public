@@ -27,23 +27,24 @@ struct SidebarToggleVisibility: NSViewRepresentable {
         var hidesToggle = false {
             didSet { if hidesToggle != oldValue { applySoon() } }
         }
-        private var observer: NSObjectProtocol?
+        private var observers: [NSObjectProtocol] = []
 
         deinit {
-            if let observer { NotificationCenter.default.removeObserver(observer) }
+            for observer in observers { NotificationCenter.default.removeObserver(observer) }
         }
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            if let observer { NotificationCenter.default.removeObserver(observer) }
-            observer = nil
+            for observer in observers { NotificationCenter.default.removeObserver(observer) }
+            observers = []
             applySoon()
+            let center = NotificationCenter.default
             // SwiftUI rebuilds the toolbar's items when the tabs' toolbar
             // content changes, and a rebuilt toggle comes in unhidden.
             if let toolbar = window?.toolbar {
-                observer = NotificationCenter.default.addObserver(forName: NSToolbar.willAddItemNotification, object: toolbar, queue: .main) { [weak self] _ in
+                observers.append(center.addObserver(forName: NSToolbar.willAddItemNotification, object: toolbar, queue: .main) { [weak self] _ in
                     MainActor.assumeIsolated { self?.applySoon() }
-                }
+                })
             }
         }
 
@@ -59,6 +60,11 @@ struct SidebarToggleVisibility: NSViewRepresentable {
             guard let toolbar = window?.toolbar else { return }
             for item in toolbar.items where Self.isSidebarToggle(item) {
                 if item.isHidden != hidesToggle { item.isHidden = hidesToggle }
+                // macOS 26 takes a hidden item off screen only at the title
+                // bar's next layout (a resize, not a tab switch): until then
+                // the toggle stayed over the Video tab, clickable. Its own
+                // view goes at once (2026-12-18).
+                if let view = item.view, view.isHidden != hidesToggle { view.isHidden = hidesToggle }
             }
         }
 

@@ -73,6 +73,15 @@ if let i = args.firstIndex(of: "--film") ?? args.firstIndex(of: "--record"), i +
     exit(0)
 }
 
+if args.contains("--stream") {
+    // --stream --width W --height H --fps F --megabits M: the sea floor live, as native messages on stdout (Stream.swift)
+    func num(_ flag: String, _ def: Double) -> Double {
+        if let j = args.firstIndex(of: flag), j + 1 < args.count, let v = Double(args[j + 1]) { return v }
+        return def
+    }
+    streamSeaFloor(width: Int(num("--width", 1280)), height: Int(num("--height", 720)), fps: Int(num("--fps", 30)), megabits: num("--megabits", 4))
+}
+
 if let i = args.firstIndex(of: "--fishcheck") {
     // swims the fish for so many seconds and prints how near they came to anything (SeabedShoal.check)
     print(SeabedShoal.shared.check(scene: seabedScene, version: seabedVersion, count: seabedFish, seconds: i + 1 < args.count ? Double(args[i + 1]) ?? 120 : 120))

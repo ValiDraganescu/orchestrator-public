@@ -48,9 +48,8 @@ struct TreemapContextMenu: View {
     @ViewBuilder
     private func folderItems(_ node: TreemapNode) -> some View {
         let absolute = absolutePath(of: node)
-        // Both spawns keep the store's default selection behaviour and
-        // deliberately leave `state.treemapVisible` alone: the operator stays
-        // on the treemap and picks the new terminal up in the sidebar.
+        // Both spawns keep the store's default selection behaviour; the
+        // treemap stays open in the ribbon's panel beside the new terminal.
         Button("Open Terminal Here") {
             store.addChild(ofRoot: root, initialCwd: absolute)
         }

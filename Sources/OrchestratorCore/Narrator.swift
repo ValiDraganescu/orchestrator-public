@@ -4,47 +4,31 @@ import FluidAudio
 import Foundation
 import IOKit.hid
 
-/// Per-session narrator backed by a local mlx-audio install (Kokoro by default).
+/// Per-session narrator: Kokoro-82M on the Neural Engine, in the app
+/// (FluidAudio's `KokoroAneManager`).
 ///
-/// Shape-compatible with the v1 `AVSpeechSynthesizer`-based narrator: same
-/// `speak(_:)` / `stop()` static façade, same "queue utterances, play them
-/// serially" contract, same call sites (`Store.setNarrationMode` and the
-/// `narrate` control command). The difference is entirely internal — we shell
-/// out to `python -m mlx_audio.tts.generate` to synthesise a WAV, then play
-/// it via `AVAudioPlayer`.
+/// Same `speak(_:)` / `stop()` static façade, same "queue utterances, play
+/// them serially" contract, same call sites (`Store.setNarrationMode` and the
+/// `narrate` / `speak` control commands): each utterance is synthesised to a
+/// WAV in process, then played via `AVAudioPlayer`.
 ///
 /// Generation runs on a background queue, playback on the main actor. A
 /// single serial `OperationQueue` owns the pipeline so `speak("a"); speak("b")`
-/// produces two files and plays them in order. `stop()` cancels the queue,
-/// terminates any running `python` child, and stops the current player.
+/// produces two files and plays them in order. `stop()` cancels the queue
+/// and stops the current player.
 ///
-/// Config knobs live in `UserDefaults` (see `narratorPython`, `narratorModel`,
-/// `narratorVoice`). Defaults match the dev setup documented in
-/// `docs/narrator-mlx-audio-setup.md`; change them there or via `defaults
-/// write` on a machine that's installed mlx-audio somewhere else.
+/// The voice is `UserDefaults` `narratorVoice` (default `af_heart`). Until
+/// 2026-12-18 a failed synthesis fell back to an mlx-audio venv at a path
+/// only the developer's Mac had; now it skips the utterance and tries Kokoro
+/// again a minute later (`retryAfter`).
 public enum Narrator {
     // MARK: - Config (UserDefaults-overridable)
 
-    private static let defaultPython =
-        NSHomeDirectory() + "/git/dev/mlx-audio/.venv/bin/python"
-    private static let defaultModel = "mlx-community/Kokoro-82M-bf16"
     private static let defaultVoice = "af_heart"
 
-    private static var pythonPath: String {
-        UserDefaults.standard.string(forKey: "narratorPython") ?? defaultPython
-    }
-    private static var modelID: String {
-        UserDefaults.standard.string(forKey: "narratorModel") ?? defaultModel
-    }
     private static var voiceID: String {
         UserDefaults.standard.string(forKey: "narratorVoice") ?? defaultVoice
     }
-
-    /// The venv python the fallback subprocess runs, as configured; the
-    /// doctor checks it exists.
-    public static var configuredPythonPath: String { pythonPath }
-    /// The mlx-audio model id the fallback loads, as configured.
-    public static var configuredModel: String { modelID }
 
     /// Playback volume in 0.0–1.0, passed to `AVAudioPlayer.volume`. Gates
     /// the peak-normalised audio; the WAV itself is already scaled to −1 dB
@@ -76,17 +60,17 @@ public enum Narrator {
     /// Synthesize `text` to a 24 kHz mono 16-bit PCM WAV via the embedded
     /// Kokoro chain — no playback, no queue. Used for the phone alarm
     /// ringtone (the reminder is spoken by the iPhone at fire time).
-    /// Throws when the embedded engine is unavailable; there is no venv
-    /// fallback here (the caller degrades to a default alarm sound).
+    /// Throws when the embedded engine is unavailable (the caller degrades
+    /// to a default alarm sound).
     public static func synthesizeWav(_ text: String) async throws -> Data {
         guard isEmbeddedUsable() else { throw SynthesisError.embeddedUnavailable }
         try await kokoro.initialize()
         return try await kokoro.synthesize(text: text, voice: voiceID)
     }
 
-    private static func isEmbeddedUsable() -> Bool {
+    fileprivate static func isEmbeddedUsable() -> Bool {
         lock.lock(); defer { lock.unlock() }
-        return embeddedUsable
+        return embeddedFailedAt.map { Date().timeIntervalSince($0) > retryAfter } ?? true
     }
 
     public enum SynthesisError: Error, CustomStringConvertible {
@@ -112,12 +96,10 @@ public enum Narrator {
 
     /// Embedded Kokoro engine (FluidAudio's 7-stage ANE CoreML chain) —
     /// the primary synthesis path since the "bake TTS into the app" work.
-    /// Same Kokoro-82M model + `af_heart` default voice the mlx-audio venv
-    /// used, so narration sounds identical; model weights download once
-    /// into `~/Library/Application Support/FluidAudio/Models/` on first
-    /// narration (logged, non-fatal). The venv subprocess remains as the
-    /// fallback when embedded synthesis fails (e.g. no network on the
-    /// very first narration, or a broken model cache).
+    /// Model weights download once into
+    /// `~/Library/Application Support/FluidAudio/Models/` on first narration
+    /// (logged, non-fatal). When synthesis fails (no network on the very
+    /// first narration, a broken model cache) the utterance is skipped.
     ///
     /// The actor is create-once; `initialize()` is loadIfNeeded-cheap
     /// after the first call, so `SpeakOperation` calls it per utterance.
@@ -129,11 +111,12 @@ public enum Narrator {
         try await kokoro.initialize()
     }
 
-    /// Flips false after an embedded-synthesis failure so subsequent
-    /// utterances in this app run skip straight to the venv fallback
-    /// instead of re-paying a doomed model-load attempt per clip.
+    /// When synthesis last failed: utterances in the next `retryAfter`
+    /// seconds are skipped instead of re-paying a doomed model load per
+    /// clip; after that Kokoro is tried again (the network may be back).
     /// Guarded by `lock`.
-    fileprivate static var embeddedUsable = true
+    fileprivate static var embeddedFailedAt: Date?
+    fileprivate static let retryAfter: TimeInterval = 60
 
     /// Pause-other-audio batching lives in `OtherAudioPauser` (shared with
     /// dictation). `entered` from `enterPlaybackBatch` must be handed back
@@ -153,14 +136,9 @@ public enum Narrator {
     public static func speak(_ text: String) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, FeatureSettings.isOn(.narration) else { return }
-        let py = pythonPath, m = modelID, v = voiceID
-        Log.info("Narrator.speak: chars=\(trimmed.count) model=\(m) voice=\(v) python=\(py) text=\(Self.logPreview(trimmed))")
-        let op = SpeakOperation(
-            text: trimmed,
-            python: py,
-            model: m,
-            voice: v
-        )
+        let v = voiceID
+        Log.info("Narrator.speak: chars=\(trimmed.count) voice=\(v) text=\(Self.logPreview(trimmed))")
+        let op = SpeakOperation(text: trimmed, voice: v)
         queue.addOperation(op)
     }
 
@@ -173,9 +151,8 @@ public enum Narrator {
     }
 
     /// Stop any in-flight narration within one runloop tick (FR-8). Cancels
-    /// the serial queue (drops pending ops), SIGTERMs the running python
-    /// child if we're mid-generation, and stops the AVAudioPlayer if we're
-    /// mid-playback.
+    /// the serial queue (drops pending ops) and stops the AVAudioPlayer if
+    /// we're mid-playback.
     public static func stop() {
         queue.cancelAllOperations()
         lock.lock()
@@ -194,19 +171,14 @@ public enum Narrator {
 /// so the next `SpeakOperation` doesn't start early.
 fileprivate final class SpeakOperation: Operation, @unchecked Sendable {
     public let text: String
-    public let python: String
-    public let model: String
     public let voice: String
 
-    private var process: Process?
     private var player: AVAudioPlayer?
     private var tempDir: URL?
     private let playbackDone = DispatchSemaphore(value: 0)
 
-    public init(text: String, python: String, model: String, voice: String) {
+    public init(text: String, voice: String) {
         self.text = text
-        self.python = python
-        self.model = model
         self.voice = voice
     }
 
@@ -223,8 +195,7 @@ fileprivate final class SpeakOperation: Operation, @unchecked Sendable {
             Narrator.lock.unlock()
         }
 
-        // Embedded Kokoro first; venv subprocess only as fallback.
-        let wavURL = generateEmbeddedWav() ?? generateWav()
+        let wavURL = generateEmbeddedWav()
         guard let wav = wavURL, !isCancelled else { return }
 
         // Kokoro outputs conservatively-normalised 16-bit PCM; at unity
@@ -277,14 +248,11 @@ fileprivate final class SpeakOperation: Operation, @unchecked Sendable {
     }
 
     /// Synthesize via the in-process Kokoro ANE chain. Returns the WAV URL
-    /// or nil on any failure (caller falls back to the venv subprocess).
-    /// Blocks the serial queue's worker thread on a semaphore — same
-    /// contract as the subprocess path (utterances play strictly in order).
+    /// or nil on any failure (the utterance is skipped). Blocks the serial
+    /// queue's worker thread on a semaphore, so utterances play strictly in
+    /// order.
     private func generateEmbeddedWav() -> URL? {
-        Narrator.lock.lock()
-        let usable = Narrator.embeddedUsable
-        Narrator.lock.unlock()
-        guard usable, !isCancelled else { return nil }
+        guard Narrator.isEmbeddedUsable(), !isCancelled else { return nil }
 
         let text = self.text
         let voice = self.voice
@@ -305,9 +273,9 @@ fileprivate final class SpeakOperation: Operation, @unchecked Sendable {
         let elapsed = Date().timeIntervalSince(startedAt)
 
         if let failure {
-            Log.info("Narrator: embedded Kokoro failed after \(String(format: "%.2f", elapsed))s — falling back to venv. \(Narrator.logPreview(failure))")
+            Log.info("Narrator: embedded Kokoro failed after \(String(format: "%.2f", elapsed))s — skipping; trying again in \(Int(Narrator.retryAfter))s. \(Narrator.logPreview(failure))")
             Narrator.lock.lock()
-            Narrator.embeddedUsable = false
+            Narrator.embeddedFailedAt = Date()
             Narrator.lock.unlock()
             return nil
         }
@@ -337,71 +305,6 @@ fileprivate final class SpeakOperation: Operation, @unchecked Sendable {
         return wav
     }
 
-    /// Run `python -m mlx_audio.tts.generate ...`, return the resulting WAV
-    /// URL or nil on failure / cancel. Fallback path — see
-    /// `generateEmbeddedWav()`.
-    private func generateWav() -> URL? {
-        let dir: URL
-        do {
-            dir = try FileManager.default.url(
-                for: .itemReplacementDirectory,
-                in: .userDomainMask,
-                appropriateFor: URL(fileURLWithPath: NSTemporaryDirectory()),
-                create: true
-            )
-        } catch {
-            Log.info("Narrator: temp dir creation failed: \(error)")
-            return nil
-        }
-        self.tempDir = dir
-
-        let prefix = "utt"
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: python)
-        proc.arguments = [
-            "-m", "mlx_audio.tts.generate",
-            "--model", model,
-            "--text", text,
-            "--voice", voice,
-            "--output_path", dir.path,
-            "--file_prefix", prefix,
-            "--audio_format", "wav",
-        ]
-        let outPipe = Pipe()
-        let errPipe = Pipe()
-        proc.standardOutput = outPipe
-        proc.standardError = errPipe
-        self.process = proc
-
-        let startedAt = Date()
-        do {
-            try proc.run()
-        } catch {
-            Log.info("Narrator: failed to launch \(python): \(error)")
-            return nil
-        }
-        proc.waitUntilExit()
-        self.process = nil
-        let elapsed = Date().timeIntervalSince(startedAt)
-
-        guard proc.terminationStatus == 0 else {
-            if !isCancelled {
-                let errBytes = (try? errPipe.fileHandleForReading.readToEnd() ?? Data()) ?? Data()
-                let errStr = String(data: errBytes, encoding: .utf8) ?? ""
-                Log.info("Narrator: mlx-audio exited \(proc.terminationStatus) after \(String(format: "%.2f", elapsed))s stderr=\(Narrator.logPreview(errStr))")
-            }
-            return nil
-        }
-
-        let wav = dir.appendingPathComponent("\(prefix)_000.wav")
-        guard FileManager.default.fileExists(atPath: wav.path) else {
-            Log.info("Narrator: expected output missing at \(wav.path)")
-            return nil
-        }
-        Log.info("Narrator: synthesis ok elapsed=\(String(format: "%.2f", elapsed))s wav=\(wav.lastPathComponent)")
-        return wav
-    }
-
     /// Peak-normalise a 16-bit PCM WAV in place so the output plays at
     /// perceived-similar loudness to other macOS apps (Music, Spotify,
     /// YouTube). Kokoro's raw output sits ~12 dB below full scale which
@@ -423,14 +326,10 @@ fileprivate final class SpeakOperation: Operation, @unchecked Sendable {
         }
     }
 
-    /// Called from `Narrator.stop()`. Cancels the op, kills the generator
-    /// if running, stops the player if playing. Safe to call from any
-    /// thread.
+    /// Called from `Narrator.stop()`. Cancels the op and stops the player
+    /// if playing. Safe to call from any thread.
     public func abort() {
         cancel()
-        if let p = process, p.isRunning {
-            p.terminate()
-        }
         DispatchQueue.main.async { [weak self] in
             guard let self, let p = self.player else { return }
             if p.isPlaying { p.stop() }

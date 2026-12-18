@@ -69,9 +69,11 @@ struct AgeDecryptSheet: View {
     private var summary: String {
         let size = (try? source.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
         let bytes = ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file)
+        let keys = header.x25519Count + header.postQuantumCount
+        let kind = header.postQuantumCount == 0 ? "" : header.x25519Count == 0 ? "post-quantum " : ""
         let how = header.isPassphrase
             ? "encrypted with a passphrase"
-            : "encrypted to \(header.x25519Count) key\(header.x25519Count == 1 ? "" : "s")"
+            : "encrypted to \(keys) \(kind)key\(keys == 1 ? "" : "s")"
         return "\(bytes), \(how)\(header.isArmored ? ", armored" : "")"
     }
 

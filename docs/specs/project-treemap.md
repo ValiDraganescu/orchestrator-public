@@ -92,8 +92,8 @@ No bundled JS, no WKWebView.
   content pane's detail header — the `TerminalDetail` toolbar's trailing edge and, for a
   project with no terminal selected, the empty-project view. State: `AppState.treemapVisible`
   (Bool, not persisted, app-wide). When on, `ProjectContentPane.content` renders
-  `ProjectTreemapPane(root:)` instead of the live content (terminal / runs); library items
-  selected in the sidebar still route to their detail views and turn the treemap off.
+  `ProjectTreemapPane(root:)` instead of the live content (terminal / runs); project pages
+  (then selected in the sidebar; now tool windows in the ribbon, beside the treemap) still route to their detail views and turn the treemap off.
 - Follows the sidebar's selected project: switching project shows that project's treemap
   (cached tree instantly if any, rescan starts at once).
 - Every time the pane appears for a project a rescan starts; the previous tree stays on

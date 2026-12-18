@@ -63,7 +63,7 @@ enum SecurityWiring {
             callerCwd: { sessionID in terminals.findSession(sessionID)?.cwd },
             projectCheckouts: { projectID in
                 guard let root = terminals.findRoot(projectID) else { return [] }
-                return [root.cwd] + root.linkedWorktrees.map(\.path)
+                return SecurityProjectsFeed.checkouts(of: root)
             })
         return SecurityControlHandlers.make(database: database, hooks: hooks)
     }

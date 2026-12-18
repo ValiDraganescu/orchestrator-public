@@ -59,6 +59,12 @@ public final class RootProject: ObservableObject, Identifiable {
     /// as `PersistedRootV5.grokProfile` (additive optional).
     @Published public var grokProfile: GrokProfileChoice = .followClaude
 
+    /// What a manager agent does with a worker's worktree branch once it
+    /// accepts the result (`WorkerIntegration`, read by `orc-delegate`
+    /// through `project_settings`). Persisted as
+    /// `PersistedRootV5.workerIntegration` (additive optional, nil = handoff).
+    @Published public var workerIntegration: WorkerIntegration = .handoff
+
     /// Team-sidebar tint per worktree, keyed by normalized worktree path →
     /// `WorktreeColor` raw value. Persisted as an additive optional on
     /// `PersistedRootV5`; see `WorktreeColors.swift`.

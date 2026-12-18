@@ -13,10 +13,18 @@ import Security
 /// ("Always Allow" makes future reads silent for that build's identity). A
 /// Developer-ID-signed distribution sidesteps this entirely.
 public enum Secrets {
-    public enum Service: String {
+    public enum Service: String, Sendable {
         /// NVD API 2.0 key (optional): 50 requests / 30 s instead of 5.
         /// Read off-main by CVE Watch's NVD lookups; set in Settings → Security.
         case nvdAPIKey = "com.orchestrator.nvd.api-key"
+        /// Stock media for the video agents (`StockMediaKeys`): the user's
+        /// own free keys, set in Settings → Video, read by `tools/stock`
+        /// through `video_stock_keys`.
+        case pexelsAPIKey = "com.orchestrator.stock.pexels"
+        case pixabayAPIKey = "com.orchestrator.stock.pixabay"
+        case coverrAPIKey = "com.orchestrator.stock.coverr"
+        case openverseClientID = "com.orchestrator.stock.openverse-id"
+        case openverseClientSecret = "com.orchestrator.stock.openverse-secret"
     }
 
     /// Read-through cache. `SecItemCopyMatching` is synchronous and, for a

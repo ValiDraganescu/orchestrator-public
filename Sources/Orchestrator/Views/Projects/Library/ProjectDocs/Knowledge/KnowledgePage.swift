@@ -3,7 +3,7 @@ import OrchestratorProjectDocs
 import OrchestratorUI
 import SwiftUI
 
-/// Library ▸ Knowledge: the documents by area with a ranked search on the left; the picked
+/// The Knowledge tool window: the documents by area with a ranked search on the left; the picked
 /// document (header, rendered Markdown, Linked from), the Problems view or the Analytics page
 /// (`Analytics/`) on the right.
 /// Everything the operator picks is in `ProjectDocsNavigation`.

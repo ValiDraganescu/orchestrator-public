@@ -83,8 +83,8 @@ public struct CommentDelivery {
         let isReply = lastReply?.isFromOperator == true
         var lines = [
             isReply
-                ? "The operator replied under comment \(comment.id) on feature `\(feature)` (Library ▸ Features)."
-                : "The operator commented on feature `\(feature)` (Library ▸ Features).",
+                ? "The operator replied under comment \(comment.id) on feature `\(feature)` (the Features tool window)."
+                : "The operator commented on feature `\(feature)` (the Features tool window).",
             "",
             "Comment id: \(comment.id)",
             "Points at: \(comment.anchor.summary)",

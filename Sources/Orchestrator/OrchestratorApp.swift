@@ -3,6 +3,7 @@ import Combine
 import Darwin
 import SwiftUI
 import OrchestratorCore
+import OrchestratorTailnet
 import OrchestratorDatabases
 import OrchestratorPasswordManager
 import OrchestratorProjectDocs
@@ -11,7 +12,7 @@ import OrchestratorShared
 import OrchestratorUI
 
 /// Promotes the process to a regular GUI app (Dock presence, key-window
-/// eligibility) and forces activation on launch. Without this,
+/// eligibility) and, run unbundled, forces activation on launch. Without this,
 /// `swift run Orchestrator` boots as an accessory/CLI-style process — the
 /// window appears but never becomes key, so keystrokes route into whichever
 /// app *was* active.
@@ -20,7 +21,11 @@ final class OrchestratorAppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.regular)
         // System, Light or Dark (View → Appearance, `AppAppearance`).
         AppAppearance.apply()
-        NSApp.activate(ignoringOtherApps: true)
+        // Only unbundled (`swift run`): a bundled app is brought forward by
+        // Launch Services when the user opens it, and one opened behind
+        // (`open -g`, the Lab from an agent) must stay there. Activating
+        // here took the user's front app away mid-game (2026-12-18).
+        if !Bundle.main.bundlePath.hasSuffix(".app") { NSApp.activate(ignoringOtherApps: true) }
     }
 
     /// Open With ▸ Orchestrator, a drop on the Dock icon, `open -a`: each
@@ -61,12 +66,12 @@ struct OrchestratorApp: App {
     /// Pull Requests tab — reviews, findings, reviewer sessions (one per
     /// app, all projects). `configure(terminals:)` in `onAppear`.
     @StateObject private var pullRequestStore = PullRequestStore(databasePath: PullRequestStore.defaultDatabasePath)
-    /// Library ▸ Databases (`OrchestratorDatabases`).
+    /// The Databases tool window (`OrchestratorDatabases`).
     @StateObject private var databaseStore = DatabaseExplorerStore.live()
-    /// Library ▸ Features / Knowledge / Issues (`OrchestratorProjectDocs`): where each
+    /// The Features and Knowledge tool windows (`OrchestratorProjectDocs`): where each
     /// project's docs are, their auto-commit, the page server's roots.
     @StateObject private var projectDocsStore = ProjectDocsWiring.store
-    /// Library ▸ Project tree: which projects name a `tree` module, and the last tree read.
+    /// The Project tree tool window: which projects name a `tree` module, and the last tree read.
     @StateObject private var projectTreeStore = ProjectDocsWiring.treeStore
     /// Which agent tab shows the homework check's book (`HomeworkTabSymbol`).
     @StateObject private var homeworkTabs = ProjectDocsWiring.homeworkTabs
@@ -177,6 +182,8 @@ struct OrchestratorApp: App {
         PhoneLinkHub.shared.vaultChannel.macHasVault = { PasswordManagerViewModel.localVaultExists }
         passwordVM.attachSync(PhoneLinkHub.shared.vaultChannel)
         PhoneLinkHub.shared.start()
+        // Away from home: the embedded Tailscale node, if the user turned it on.
+        PhoneLinkRemote.shared.start()
         pullRequestStore.configure(terminals: store, broker: broker)
         DatabaseWiring.configure(databaseStore, terminals: store)
         databaseStore.resumeCaptures()
@@ -404,6 +411,7 @@ struct OrchestratorApp: App {
         server.securityHandlers = SecurityWiring.makeHandlers(store: store)
         server.databaseHandlers = DatabaseWiring.makeHandlers(databaseStore, terminals: store, server: server)
         server.projectDocsHandlers = ProjectDocsWiring.makeHandlers(terminals: store, server: server)
+        WorktreeControlWiring.install(on: server, store: store)
         server.youTubeDownloadHandler = { req in
             try await YouTubeDownloadCommands.handle(req)
         }

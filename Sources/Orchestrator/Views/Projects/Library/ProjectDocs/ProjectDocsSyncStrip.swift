@@ -3,7 +3,7 @@ import OrchestratorProjectDocs
 import OrchestratorUI
 import SwiftUI
 
-/// The strip under every docs page (Features, Knowledge, Issues): the docs branch's last
+/// The strip under every docs page (Features, Knowledge, Project tree): the docs branch's last
 /// commit, whether it reaches the remote, and the operator's Publish and Commit now.
 /// Everything shown is read by `ProjectDocsStore` off main; nothing here runs git.
 struct ProjectDocsSyncStrip: View {
@@ -49,7 +49,10 @@ struct DocsSyncStripView: View {
                         Text(Self.title(state))
                             .scaledFont(.system(size: 12, weight: .medium))
                             .lineLimit(1)
-                            .fixedSize()
+                            .truncationMode(.tail)
+                            // Ahead of the last commit's line, but never wider than the panel: a
+                            // fixed size here held every docs page in a narrow panel at ~310 pt.
+                            .layoutPriority(1)
                             .help(Self.explanation(state, folder: folder, folderPath: folderPath) ?? Self.title(state))
                     } else {
                         Text("Reading the docs branch…")
@@ -70,9 +73,11 @@ struct DocsSyncStripView: View {
                     if state == .notPublished {
                         Button("Publish", action: onPublish)
                             .buttonStyle(.borderedProminent)
+                            .fixedSize()
                             .help("git push -u origin refs/heads/\(ProjectDocs.branch). Never forced. After it, every docs commit is pushed.")
                     }
                     Button(Self.commitLabel(state), action: onCommit)
+                        .fixedSize()
                         .help("Commit what changed in the docs folder now, without waiting for it to go quiet, and push when the branch is published.")
                 }
                 .controlSize(.small)

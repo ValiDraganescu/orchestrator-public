@@ -1,0 +1,22 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["numpy", "pillow"]
+# ///
+"""The exact moments the picture changes: changes FILE [--from S] [--to S] [--box X,Y,W,H] [--min N]
+
+Use --box (pixels of FILE) to watch one area, for example without the webcam. The number is how much
+of the area changed (0-255); --min hides smaller ones (default 1.5). Good for placing a blur or a cut."""
+import argparse, subprocess, lib, numpy as np
+p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+p.add_argument("file"); p.add_argument("--from", dest="a", type=float, default=0); p.add_argument("--to", dest="b", type=float)
+p.add_argument("--box"); p.add_argument("--min", type=float, default=1.5)
+o = p.parse_args()
+b = o.b or lib.duration(o.file); fps = 60 if b - o.a <= 60 else 10
+crop = f"crop={':'.join([*o.box.split(',')[2:], *o.box.split(',')[:2]])}," if o.box else ""
+raw = subprocess.run([lib._bin("ffmpeg"), "-nostdin", "-v", "error", "-ss", str(o.a), "-t", str(b - o.a), "-i", o.file, "-vf",
+                      f"{crop}fps={fps}:start_time=0,scale=96:96,format=gray", "-f", "rawvideo", "-"], capture_output=True).stdout
+f = np.frombuffer(raw, np.uint8).reshape(-1, 96 * 96).astype(np.int16)
+d = np.abs(np.diff(f, axis=0)).mean(axis=1)
+for i, x in enumerate(d):
+    if x >= o.min: print(f"{o.a + (i + 1) / fps:8.2f}  {x:5.1f}")

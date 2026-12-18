@@ -13,6 +13,20 @@ struct EntryListView: View {
     var body: some View {
         NavigationStack {
             List {
+                // A key switch running, or one that couldn't run (sync is
+                // paused until it does): `PasswordManagerViewModel+VaultKey`.
+                if vm.vaultKeyChangeRunning || vm.vaultKeyNotice != nil {
+                    Section {
+                        HStack(spacing: 10) {
+                            if vm.vaultKeyChangeRunning {
+                                ProgressView()
+                                Text("Switching to your Mac's encryption key…")
+                            } else if let notice = vm.vaultKeyNotice {
+                                Label(notice, systemImage: "lock.shield").foregroundStyle(.orange)
+                            }
+                        }
+                    }
+                }
                 if vm.filteredEntries.isEmpty {
                     Section {
                         ContentUnavailableView(

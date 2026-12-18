@@ -2,7 +2,7 @@ import Foundation
 import OrchestratorCore
 import OrchestratorSecurity
 
-/// Everything Project ▸ Library ▸ Security shows: the project's one
+/// Everything the Security tool window shows: the project's one
 /// report (its main branch's) and every checkout's branch delta.
 struct ProjectSecurityModel: Equatable, Sendable {
     /// "origin/main @ 3f2a1c9", or "main checkout" for a project without git.

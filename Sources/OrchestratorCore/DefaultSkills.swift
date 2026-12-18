@@ -9,7 +9,7 @@ import Foundation
 /// `.claude/skills/<name>/SKILL.md` automatically becomes invokable as
 /// `/<name>`, with the same description / argument-substitution semantics
 /// the older `.claude/commands/<name>.md` layout had. We ship as skills so
-/// helper files (e.g. `orc-use-audio/say.sh`, the
+/// helper files (e.g. `orc-supervisor`'s `brief.md`, the
 /// `orc-app-store-screenshots/template/` tree) live as navigable siblings instead of being
 /// inlined into one giant prompt body.
 ///
@@ -34,6 +34,7 @@ public enum DefaultSkills {
         "orc-supervisor",
         "orc-supervisor-setup",
         "orc-investigate",
+        "orc-local-models",
     ]
 
     /// A single bundled skill — its name (used as the directory under

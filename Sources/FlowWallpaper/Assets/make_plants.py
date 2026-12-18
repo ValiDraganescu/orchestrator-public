@@ -356,6 +356,17 @@ def kelp(n):
             blades.append((c, t, o, rng.uniform(0.52, 0.82) * (0.25 + 0.75 * young) * low, rng.uniform(0.105, 0.145) * (0.4 + 0.6 * young),
                            rng.uniform(0.9, 2.2), rng.uniform(0, 6.28), phase))
             at += rng.uniform(0.075, 0.105) * (0.45 + 0.55 * young)
+    # (the stipes' middle lines, for what holds on to one: Sources/SeaHorses.swift moves them as the shader does;
+    # and after them every blade's middle line in four points and its width, to tell what the blades hide)
+    with open(f'{out}/plant{n}.stipes', 'wb') as f:
+        f.write(struct.pack('<IIf', len(stipes), len(stipes[0][0]), far))
+        for C, _ in stipes: f.write(np.asarray(C, '<f4').tobytes())
+        f.write(struct.pack('<I', len(blades)))
+        for c, t, o, length, width, droop, rip, phase in blades:
+            d0 = unit(o * 0.85 + t * 0.55); S = np.linspace(0, 1, 4); C = [c + d0 * 0.012]; D = [d0]
+            for k in range(1, 4):
+                D.append(unit(d0 + (o * 0.15 - UP * droop) * S[k] ** 1.15)); C.append(C[-1] + (S[k] - S[k - 1]) * length * 0.5 * (D[k] + D[k - 1]))
+            f.write(np.asarray(C, '<f4').tobytes()); f.write(struct.pack('<f', width))
     order = rng.permutation(len(blades)); top = 0
     for tag, keep, fat, lod in [('', 1.0, 1.0, 0), ('_far', 0.8, 1.15, 1), ('_tiny', 0.7, 1.35, 2), ('_speck', 0.4, 1.9, 3)]:
         m = Model()

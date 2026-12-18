@@ -9,33 +9,20 @@ public enum WorktreeScope: Hashable, Sendable {
     case worktree(path: String)
 }
 
-/// What a project's content pane shows. Mutually exclusive by construction:
-/// a project has one selection, never a terminal *and* a library item.
+/// What a project's content pane shows: a terminal or a run. The project's pages (tool windows) open in the
+/// ribbon's panel beside it (an app-wide layout preference, not a selection); a selection of
+/// `systemPrompt`, `security` or `databases`, or a `docsPage`, saved before 2026-12-08 reads
+/// as none.
 public enum ProjectSelection: Hashable, Sendable {
     case session(UUID)
     case runConfig(String)
-    case systemPrompt
-    /// Project ▸ Library ▸ Security (CVE Watch).
-    case security
-    /// Project ▸ Library ▸ Databases (Postgres explorer).
-    case databases
-}
-
-/// A project docs page (Library ▸ Features / Knowledge / Issues / Project tree). It opens on
-/// the left of the content pane, where an open file goes, so the selected terminal stays beside
-/// it on the right (`ProjectNavigation.docsPage`).
-public enum DocsPage: String, Hashable, Sendable {
-    case features
-    case knowledge
-    case issues
-    case projectTree
 }
 
 /// One side of the content pane's file / terminal split.
 public enum ContentPane: String, Hashable, Sendable {
-    /// The open file or docs page, on the left.
+    /// The open file, on the left.
     case files
-    /// The selection (terminal, agent, run, library item), on the right.
+    /// The selection (terminal, agent, run), on the right.
     case terminal
 }
 
@@ -72,9 +59,18 @@ public struct ProjectNavigation: Equatable, Sendable, Codable {
     public var collapsedPane: ContentPane?
     /// The file viewer's share of the split's width; nil = half.
     public var filesFraction: Double?
-    /// The docs page open on the left of the split, over the open file; nil = none. Opening a
-    /// file closes it.
-    public var docsPage: DocsPage?
+    /// The run configuration last started from the app (not by an agent):
+    /// the Runs dropdown's default, its Run / Stop and name on the pill
+    /// while no run is selected. Nil = none yet.
+    public var lastRun: String?
+    /// The plain terminal last opened: the Terminals dropdown's default,
+    /// shown on the pill while no terminal is selected. Nil = none yet.
+    public var lastTerminal: UUID?
+    /// The tool window open beside each place of the project (`ToolWindow`'s raw
+    /// value), by `toolWindowPlace`: a terminal's own panel, a run's, the empty
+    /// checkout's. A place never opened has none, so another terminal or another
+    /// project never shows this one's panel.
+    public var toolWindows: [String: String] = [:]
 
     public init(selection: ProjectSelection? = nil, worktreeScope: WorktreeScope = .main,
                 lastAgents: [WorktreeScope: UUID] = [:]) {
@@ -88,8 +84,24 @@ public struct ProjectNavigation: Equatable, Sendable, Codable {
         return nil
     }
 
+    /// The key of the selection's place in `toolWindows`.
+    public var toolWindowPlace: String {
+        switch selection {
+        case .session(let id): return id.uuidString
+        case .runConfig(let name): return "run:" + name
+        case nil: return ""
+        }
+    }
+
+    /// The tool window open beside the current selection (raw value), nil = none.
+    public var openToolWindow: String? {
+        get { toolWindows[toolWindowPlace] }
+        set { toolWindows[toolWindowPlace] = newValue?.isEmpty == false ? newValue : nil }
+    }
+
     private enum CodingKeys: String, CodingKey {
-        case selection, selectionValue, scope, scopePath, filesView, lastAgents, collapsedPane, filesFraction, docsPage
+        case selection, selectionValue, scope, scopePath, filesView, lastAgents, collapsedPane, filesFraction
+        case lastRun, lastTerminal, toolWindows
     }
 
     public init(from decoder: Decoder) throws {
@@ -100,14 +112,8 @@ public struct ProjectNavigation: Equatable, Sendable, Codable {
         switch kind {
         case "session": selection = value.flatMap(UUID.init(uuidString:)).map(ProjectSelection.session)
         case "runConfig": selection = value.map(ProjectSelection.runConfig)
-        case "systemPrompt": selection = .systemPrompt
-        case "security": selection = .security
-        case "databases": selection = .databases
         default: selection = nil
         }
-        // A docs page was a selection before it moved beside the terminal (2026-11-20).
-        docsPage = ((try? c.decodeIfPresent(String.self, forKey: .docsPage)) ?? nil).flatMap(DocsPage.init(rawValue:))
-            ?? kind.flatMap(DocsPage.init(rawValue:))
         let scope = (try? c.decodeIfPresent(String.self, forKey: .scope)) ?? nil
         let scopePath = (try? c.decodeIfPresent(String.self, forKey: .scopePath)) ?? nil
         switch scope {
@@ -122,6 +128,9 @@ public struct ProjectNavigation: Equatable, Sendable, Codable {
         }
         collapsedPane = ((try? c.decodeIfPresent(String.self, forKey: .collapsedPane)) ?? nil).flatMap(ContentPane.init(rawValue:))
         filesFraction = (try? c.decodeIfPresent(Double.self, forKey: .filesFraction)) ?? nil
+        lastRun = (try? c.decodeIfPresent(String.self, forKey: .lastRun)) ?? nil
+        lastTerminal = ((try? c.decodeIfPresent(String.self, forKey: .lastTerminal)) ?? nil).flatMap(UUID.init(uuidString:))
+        toolWindows = ((try? c.decodeIfPresent([String: String].self, forKey: .toolWindows)) ?? nil) ?? [:]
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -133,12 +142,6 @@ public struct ProjectNavigation: Equatable, Sendable, Codable {
         case .runConfig(let name):
             try c.encode("runConfig", forKey: .selection)
             try c.encode(name, forKey: .selectionValue)
-        case .systemPrompt:
-            try c.encode("systemPrompt", forKey: .selection)
-        case .security:
-            try c.encode("security", forKey: .selection)
-        case .databases:
-            try c.encode("databases", forKey: .selection)
         case nil:
             break
         }
@@ -156,7 +159,9 @@ public struct ProjectNavigation: Equatable, Sendable, Codable {
         }
         try c.encodeIfPresent(collapsedPane?.rawValue, forKey: .collapsedPane)
         try c.encodeIfPresent(filesFraction, forKey: .filesFraction)
-        try c.encodeIfPresent(docsPage?.rawValue, forKey: .docsPage)
+        try c.encodeIfPresent(lastRun, forKey: .lastRun)
+        try c.encodeIfPresent(lastTerminal?.uuidString, forKey: .lastTerminal)
+        if !toolWindows.isEmpty { try c.encode(toolWindows, forKey: .toolWindows) }
     }
 }
 
@@ -327,6 +332,15 @@ extension RootProject {
         let old = Self.runTabID(oldName), new = Self.runTabID(newName)
         favoriteTabs = favoriteTabs.map { $0 == old ? new : $0 }
         sessionTabOrder = sessionTabOrder.map { $0 == old ? new : $0 }
+        if navigation.lastRun == oldName { rememberRun(newName) }
+    }
+
+    /// Makes `name` the Runs dropdown's default (`ProjectNavigation.lastRun`).
+    /// `navigation` isn't published, so this tells the project's observers.
+    public func rememberRun(_ name: String) {
+        guard navigation.lastRun != name else { return }
+        objectWillChange.send()
+        navigation.lastRun = name
     }
 
     static func ordered(_ paths: [String], by order: [String]) -> [String] {
@@ -337,8 +351,8 @@ extension RootProject {
 }
 
 extension TerminalSession {
-    /// Agents that belong to a Library page and live only there (the DB
-    /// agent in Library ▸ Databases' side panel), never in the workspace's
+    /// Agents that belong to a tool window and live only there (the DB
+    /// agent in the Databases tool window's side panel), never in the workspace's
     /// tabs, agent lists or checkout switching.
     public static let libraryAgentNames: Set<String> = ["orc-db"]
 
@@ -349,7 +363,7 @@ extension TerminalSession {
 
 extension RootProject {
     /// The agents the workspace shows (tabs, "+" list, worktree picker,
-    /// checkout switching): every Claude session but the Library's own.
+    /// checkout switching): every Claude session but a tool window's own.
     public var workspaceAgents: [TerminalSession] {
         claudeAgents.filter { !$0.isLibraryAgent }
     }

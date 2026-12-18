@@ -1,0 +1,22 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["numpy", "pillow"]
+# ///
+"""Sound and words of a project's sources, for the app's Video tab: index PROJECT
+
+Writes projects/<name>/sources.json. The app runs it by itself when a source is new."""
+import argparse, json, os, lib
+p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+p.add_argument("project"); o = p.parse_args()
+d, edit = lib.load_edit(o.project); mic = edit.get("mic", 0); out = {}
+for k, path in edit["sources"].items():
+    info = lib.probe(path); tracks = sum(s["codec_type"] == "audio" for s in info["streams"])
+    entry = {"path": path, "duration": float(info["format"]["duration"]), "step": 0.05, "levels": [], "words": []}
+    if tracks > mic:
+        db = lib.levels(path, mic); db = db[: len(db) // 5 * 5].reshape(-1, 5).max(axis=1); top = max(float(db.max()), -60)
+        entry["levels"] = [int(x) for x in ((db - top + 50) * 2).clip(0, 100)]     # 0 = 50 dB under the loudest
+        entry["words"] = [[w["start"], w["end"], w["word"]] for w in lib.words(path, mic)]
+    out[k] = entry
+tmp = d / "sources.json.part"; tmp.write_text(json.dumps(out, ensure_ascii=False)); os.replace(tmp, d / "sources.json")
+print(d / "sources.json")

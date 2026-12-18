@@ -38,16 +38,14 @@ public struct ProjectDocsHandlerHooks {
 public enum ProjectDocsControlHandlers {
     public typealias Handler = DatabaseCommandHandlers.Handler
 
-    public static let commandNames: Set<String> = [
+    public static let commandNames: Set<String> = Set<String>([
         "docs_info", "docs_feature_list", "docs_feature_create", "docs_feature_claim",
         "docs_kb_search", "docs_kb_show", "docs_kb_new", "docs_check",
-        "docs_issues", "docs_issue_thread", "docs_comments", "docs_comment_reply", "docs_page_shot",
+        "docs_comments", "docs_comment_reply", "docs_page_shot",
         "docs_project_tree",
         "docs_kb_usage",
-    ]
+    ]).union(ArtifactCommands.names)
 
-    public static let defaultIssueLimit = 50
-    public static let maxIssueLimit = 200
     public static let maxSearchLimit = 30
 
     /// - `settingsDirectory`: where `DocsSettings` live; nil is App Support.
@@ -127,8 +125,6 @@ public enum ProjectDocsControlHandlers {
             case "docs_kb_show": return AnyCodable(note.open(try kbShow(args, docs)))
             case "docs_kb_new": return AnyCodable(note.write(try kbNew(args, docs)))
             case "docs_check": return AnyCodable(note.check(check(docs)))
-            case "docs_issues": return AnyCodable(issues(args, docs))
-            case "docs_issue_thread": return AnyCodable(try issueThread(args, docs))
             case "docs_comments": return AnyCodable(try comments(args, docs))
             case "docs_comment_reply": return AnyCodable(try commentReply(args, docs, caller: caller))
             case "docs_page_shot":
@@ -137,11 +133,15 @@ public enum ProjectDocsControlHandlers {
                 return AnyCodable(try await ProjectTreeCommand.run(args, docs, mainCheckout: mainCheckout, loader: treeLoader))
             case "docs_kb_usage":
                 return AnyCodable(try await KnowledgeUsageCommand.run(args, docs, project: project, usage: usage, reads: reads))
+            case _ where ArtifactCommands.names.contains(req.cmd):
+                return AnyCodable(try await ArtifactCommands.run(req, args: args, docs: docs, project: project))
             default: throw CommandError("unknown command \(req.cmd)")
             }
         } catch let error as ProjectTreeError {
             throw CommandError("\(req.cmd): \(ProjectTreeCommand.message(error))")
         } catch let error as DocsModelError {
+            throw CommandError("\(req.cmd): \(error.errorDescription ?? "\(error)")")
+        } catch let error as ArtifactError {
             throw CommandError("\(req.cmd): \(error.errorDescription ?? "\(error)")")
         } catch let error as DocsPageShotError {
             throw CommandError("\(req.cmd): \(error.errorDescription ?? "\(error)")")
@@ -161,9 +161,9 @@ public enum ProjectDocsControlHandlers {
     static func notReadyAdvice(_ state: DocsCheckout.State) -> String {
         switch state {
         case .legacyFolderOnMain:
-            return "The docs are still tracked on the default branch; the operator moves them in Library ▸ Features."
+            return "The docs are still tracked on the default branch; the operator moves them in the Features tool window."
         default:
-            return "The operator sets them up in Library ▸ Features."
+            return "The operator sets them up in the Features tool window."
         }
     }
 
@@ -176,7 +176,6 @@ public enum ProjectDocsControlHandlers {
         out["path"] = docs.path
         out["features_path"] = docs.appendingPathComponent("features").path
         out["knowledge_path"] = docs.appendingPathComponent("knowledge").path
-        out["issues_path"] = docs.appendingPathComponent("issues").path
         out["profile_path"] = docs.appendingPathComponent(DocsProfile.fileName).path
         out["profile_exists"] = DocsProfile.load(docs: docs).exists
         out["rules"] = "Edit the docs as plain files under `path`, from any worktree. Never a copy in your worktree, never git in that folder: the app commits to `\(ProjectDocs.branch)` on its own. knowledge/INDEX.md is generated."
@@ -225,7 +224,7 @@ public enum ProjectDocsControlHandlers {
         }
         if let skill = left.supervisorSkill {
             out["supervisor_skill"] = ["path": skill.path, "tracked_files": skill.trackedFiles,
-                                       "note": "The project-local supervisor skill (and its web app) is replaced by the bundled orc-supervisor skill and Library ▸ Features."]
+                                       "note": "The project-local supervisor skill (and its web app) is replaced by the bundled orc-supervisor skill and the Features tool window."]
         }
         if !left.skillMentions.isEmpty { out["supervisor_skill_mentions"] = rows(left.skillMentions) }
         return out
@@ -333,59 +332,6 @@ public enum ProjectDocsControlHandlers {
     static func check(_ docs: URL) -> [String: Any] {
         let result = KnowledgeBase(docs: docs).check()
         return ["clean": result.isClean, "problems": result.problems.map(\.line), "warnings": result.warnings.map(\.line)]
-    }
-
-    // MARK: Issues
-
-    static func issues(_ args: [String: AnyCodable], _ docs: URL) -> [String: Any] {
-        let archive = args["archive"]?.bool ?? false
-        var tags: [String] = []
-        if let list = args["tags"]?.value as? [Any] {
-            tags = list.compactMap { $0 as? String }.flatMap(IssueTags.parseFilter)
-        } else if let text = string(args, "tags") {
-            tags = IssueTags.parseFilter(text)
-        }
-        let limit = min(max(int(args, "limit") ?? defaultIssueLimit, 1), maxIssueLimit)
-        let rows = IssueTracker(docs: docs).rows(archive: archive, tags: tags, query: string(args, "q") ?? "")
-        var out: [String: Any] = [
-            "source": archive ? IssueTracker.archiveFile : IssueTracker.openFile,
-            "issues": rows.prefix(limit).map { row -> [String: Any] in
-                var item: [String: Any] = ["id": row.id, "title": row.title, "severity": row.severity, "state": row.state]
-                if !row.area.isEmpty { item["area"] = row.area }
-                if !row.worker.isEmpty { item["worker"] = row.worker }
-                if !row.tags.isEmpty { item["tags"] = row.tags }
-                return item
-            },
-            "total": rows.count,
-        ]
-        if rows.count > limit {
-            out["truncated"] = true
-            out["note"] = "Showing \(limit) of \(rows.count): narrow with tags / q, or raise limit (max \(maxIssueLimit))."
-        }
-        return out
-    }
-
-    static func issueThread(_ args: [String: AnyCodable], _ docs: URL) throws -> [String: Any] {
-        let id = try required(args, "id")
-        let tracker = IssueTracker(docs: docs)
-        let wanted = id.lowercased()
-        let row = (tracker.rows() + tracker.rows(archive: true)).first { $0.id.lowercased() == wanted }
-        guard let thread = tracker.thread(id: id) else {
-            if let row {
-                return ["id": row.id, "title": row.title, "state": row.state, "needs": row.needs, "done_when": row.doneWhen,
-                        "thread": NSNull(), "message": "The row has no thread in issues/\(IssueTracker.threadsFile) yet."]
-            }
-            throw CommandError("docs_issue_thread: no issue \(id) (docs_issues lists them; `archive: true` for closed ones)")
-        }
-        var out: [String: Any] = ["id": thread.id, "title": thread.title, "status": thread.status,
-                                  "resolved": thread.isResolved, "thread": thread.markdown]
-        if !thread.task.isEmpty { out["task"] = thread.task }
-        if let row {
-            out["state"] = row.state
-            if !row.needs.isEmpty { out["needs"] = row.needs }
-            if !row.doneWhen.isEmpty { out["done_when"] = row.doneWhen }
-        }
-        return out
     }
 
     // MARK: Comments

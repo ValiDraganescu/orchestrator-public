@@ -239,11 +239,14 @@ public final class ExpectationRegistry {
             case .normal:
                 if byte == 0x1b {
                     stripState = .esc
-                } else if byte != 0x20 && byte != 0x09 {
+                } else if byte != 0x20 && byte != 0x09 && byte != 0x0a && byte != 0x0d {
                     // Spaces and tabs are dropped like cursor moves: a TUI
                     // may space words either way (Claude Code 2.1.308
                     // switched its footer from cursor-forward to literal
                     // spaces), and needles are compared without them.
+                    // Line breaks too: a narrow terminal wraps a needle's
+                    // words onto two lines (the Video tab's agent at 250pt
+                    // sat on the dev-channels dialog, 2026-12-18).
                     emit(byte)
                 }
 

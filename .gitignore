@@ -52,3 +52,11 @@ __pycache__/
 
 # This machine's Makefile overrides (the code-signing identity)
 local.mk
+
+# Extra patterns scripts/release.sh refuses to publish (client names…)
+.release-scan
+
+# Tailscale's C library, built by scripts/build-libtailscale.sh.
+Vendor/libtailscale/CTailscale.xcframework/
+# ffmpeg, ffprobe and uv for Contents/Helpers/bin, built by scripts/build-helpers.sh.
+Vendor/helpers/

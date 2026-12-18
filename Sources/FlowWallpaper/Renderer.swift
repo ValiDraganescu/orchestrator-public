@@ -641,7 +641,8 @@ final class Renderer {
         let weather = (sceneData[13].y > 1.016 ? 1 : 0) | (sceneData[13].x > 0.001 ? 2 : 0) | foamy | (sceneData[13].y >= 1.4 ? 8 : 0)
         // The fish, moved on to this moment; and their shadows.
         var shoal: (list: MTLBuffer, runs: [(model: Int, from: Int, count: Int)])?
-        if !skip.contains("i"), seabedFish > 0, Seabed.fishModels.count == 2 + SeabedShoal.reef.count + SeabedShoal.tackle {
+        if !skip.contains("i"), seabedFish > 0 || seabedCrabs > 0 || seabedHorses > 0, Seabed.fishModels.count == SeabedShoal.horseModel + SeabedShoal.horseModels {
+            SeabedShoal.shared.horses.sway = sceneData[13].y          // (the kelp they hold sways as the weather has it)
             let (places, runs) = SeabedShoal.shared.update(time: time, scene: seabedScene, version: seabedVersion, count: seabedFish)
             let bytes = places.count * MemoryLayout<SIMD4<Float>>.stride
             // (three lists in turn: the one the last frame was drawn from may still be in use)
@@ -655,6 +656,10 @@ final class Renderer {
                     shoal = (list, runs)
                 }
             }
+        }
+        // (the kelp gives way before the sea horses: the plants' shader is told where they are)
+        if seabedHorses > 0, shoal != nil {
+            for (n, h) in SeabedShoal.shared.horses.parted.prefix(SeabedHorses.partings).enumerated() { sceneData[sceneData.count - SeabedHorses.partings + n] = h }
         }
         // (with no fish the picture is cleared once, and then left alone)
         let shaded = !skip.contains("h") && shoal != nil

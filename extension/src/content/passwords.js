@@ -34,6 +34,24 @@
     }
   }
 
+  // The host a password is suggested for: the URL's host, lower-case,
+  // without a leading "www." (foo.com and www.foo.com are one site) and
+  // without the port. Any other subdomain is its own site: staging.foo.com
+  // never gets prod.foo.com's passwords. An entry's URL may be saved without
+  // a scheme ("prod.foo.com/login"), so one is assumed.
+  function siteHost(url) {
+    let s = (url || "").trim().toLowerCase();
+    if (!s) return "";
+    if (!/^[a-z][a-z0-9+.-]*:\/\//.test(s)) s = "https://" + s;
+    try {
+      let host = new URL(s).hostname.replace(/\.$/, "");
+      if (host.startsWith("www.")) host = host.slice(4);
+      return host;
+    } catch (e) {
+      return "";
+    }
+  }
+
   // === Password field detection ===
 
   let observerTimeout = null;
@@ -229,8 +247,11 @@
   // === Picker modal ===
 
   async function handlePickerClick(btn, passwordField) {
+    // Asked for by root domain (the app substring-matches entry URLs), then
+    // narrowed here to entries for this exact site (`siteHost`).
     const domain = getRootDomain(window.location.href);
-    log("handlePickerClick: domain =", domain);
+    const pageHost = siteHost(window.location.href);
+    log("handlePickerClick: domain =", domain, "site =", pageHost);
 
     const originalHTML = btn.innerHTML;
     btn.innerHTML = '<span class="orc-spinner"></span>';
@@ -252,11 +273,12 @@
           return;
         }
 
-        entries = response.entries || [];
+        entries = (response.entries || []).filter((e) => pageHost && siteHost(e.url) === pageHost);
       }
+      const matchedSite = entries.length > 0 ? pageHost : null;
 
       if (entries.length === 0) {
-        log("handlePickerClick: no entries for domain, loading all passwords");
+        log("handlePickerClick: no entries for this site, loading all passwords");
         const allResponse = await browser.runtime.sendMessage({
           action: "searchPasswords",
           domain: ""
@@ -277,7 +299,7 @@
         return;
       }
 
-      showPasswordPicker(entries, passwordField, entries.length > 0 && domain ? domain : null);
+      showPasswordPicker(entries, passwordField, matchedSite);
 
     } catch (error) {
       logError("handlePickerClick error:", error);
@@ -857,7 +879,10 @@
         return;
       }
 
-      const entries = response.entries || [];
+      // Only an entry for the same site counts (`siteHost`): a login on
+      // staging.foo.com is new even when prod.foo.com has that username.
+      const site = siteHost(url);
+      const entries = (response.entries || []).filter((e) => site && siteHost(e.url) === site);
       // Only treat the credentials as already-saved when we have a
       // concrete username to match on. An empty username must NOT
       // match a vault entry that happens to have a blank username —
@@ -1082,7 +1107,9 @@
         domain: domain
       });
       if (!search?.error && (record.username || "").trim()) {
-        const entries = search.entries || [];
+        // Same site only (`siteHost`), against the page the login was typed on.
+        const site = siteHost(record.url);
+        const entries = (search.entries || []).filter((e) => site && siteHost(e.url) === site);
         const dup = entries.find(
           (e) => (e.username || "").toLowerCase() === (record.username || "").toLowerCase()
         );

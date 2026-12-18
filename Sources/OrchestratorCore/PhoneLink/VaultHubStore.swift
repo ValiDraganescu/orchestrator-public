@@ -143,15 +143,34 @@ public actor VaultHubStore {
     }
 
     public func salt() throws -> VaultSaltResult {
-        VaultSaltResult(salt: try meta("salt") ?? "", rev: try currentRev())
+        VaultSaltResult(salt: try meta("salt") ?? "", rev: try currentRev(), keyring: try keyring())
     }
 
-    public func setSalt(_ salt: String, baseRev: Int64?) throws -> VaultRevResult {
-        try transaction {
+    /// The published generation-2 key (`VaultKeyringInfo`), nil when none.
+    public func keyring() throws -> VaultKeyringInfo? {
+        guard let json = try meta("keyring"), !json.isEmpty else { return nil }
+        return try? JSONDecoder().decode(VaultKeyringInfo.self, from: Data(json.utf8))
+    }
+
+    /// Set the salt and the published key (nil clears it). A change of key
+    /// means every row is about to be re-sent under the new one, so the
+    /// store is backed up first (never deleted, like every app backup).
+    public func setSalt(_ salt: String, baseRev: Int64?, keyring: VaultKeyringInfo? = nil) throws -> VaultRevResult {
+        if try self.keyring() != keyring {
+            let from = try self.keyring()?.keyID ?? "gen1"
+            _ = SQLiteBackup.backup(databaseURL: databaseURL, reason: "pre-vault-key-\(from)-to-\(keyring?.keyID ?? "gen1")")
+        }
+        return try transaction {
             if let baseRev, try currentRev() < baseRev {
                 try setMeta("rev", String(baseRev))
             }
             try setMeta("salt", salt)
+            if let keyring {
+                let data = try JSONEncoder().encode(keyring)
+                try setMeta("keyring", String(decoding: data, as: UTF8.self))
+            } else {
+                try setMeta("keyring", "")
+            }
             return VaultRevResult(rev: try bumpRev())
         }
     }

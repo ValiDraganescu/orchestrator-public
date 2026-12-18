@@ -2,7 +2,7 @@ import Foundation
 import SQLite3
 import OrchestratorCore
 
-// `<App Support>/databases.sqlite` — Library ▸ Databases for every project
+// `<App Support>/databases.sqlite` — the Databases tool window for every project
 // (app-global store, rows scoped by `RootProject.id`, like
 // `pull-requests.sqlite`). Same conventions as `PullRequestDatabase`: raw
 // sqlite3, WAL, a `schema_meta` version row, backup before a migration,

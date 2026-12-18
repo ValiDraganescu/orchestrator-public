@@ -9,6 +9,9 @@ TEST_APP_BUNDLE := $(BUILD_DIR)/$(TEST_APP_NAME).app
 LAB_BUNDLE := $(BUILD_DIR)/$(LAB_NAME).app
 # Nested code: signed before the bundle around it.
 WALLPAPER_HELPER := $(APP_BUNDLE)/Contents/Helpers/FlowWallpaper.app
+# ffmpeg, ffprobe and uv (scripts/build-helpers.sh; docs/architecture/bundled-tooling.md).
+HELPER_TOOLS := ffmpeg ffprobe uv
+HELPERS_BIN := $(APP_BUNDLE)/Contents/Helpers/bin
 LAB_ICON := $(BUILD_DIR)/$(LAB_NAME).icns
 DESIGNLAB_BUNDLE := $(BUILD_DIR)/$(DESIGNLAB_NAME).app
 
@@ -21,7 +24,7 @@ INSTALL_DIR := /Applications
 INSTALLED_APP := $(INSTALL_DIR)/$(APP_NAME).app
 INSTALLED_LAB := $(INSTALL_DIR)/$(LAB_NAME).app
 
-.PHONY: dist run lint gate test-fast build app install relaunch reopen test-app test-relaunch lab lab-reopen lab-seed clean extension dictation-bench \
+.PHONY: libtailscale helpers release dist run lint gate test-fast build app install relaunch reopen test-app test-relaunch lab lab-reopen lab-seed clean extension dictation-bench \
         designlab designlab-app designlab-relaunch codesign-setup treemap-proto
 
 # Stable code-signing identity for the dev loop. Must carry a TEAM ID:
@@ -46,7 +49,7 @@ FALLBACK_IDENTITY := Orchestrator Dev
 DEV_IDENTITY_HASH = $(shell scripts/signing-identity.sh '$(DEV_IDENTITY)')
 FALLBACK_IDENTITY_HASH = $(shell scripts/signing-identity.sh '$(FALLBACK_IDENTITY)')
 
-run: lint
+run: lint libtailscale
 	swift run --manifest-cache none Orchestrator
 
 # Score the dictation cleanup pipeline — deterministic stages AND the
@@ -77,13 +80,23 @@ gate:
 test-fast:
 	@scripts/test-fast.py $(if $(WORKERS),--workers $(WORKERS)) $(if $(FILTER),--filter '$(FILTER)')
 
-build: lint
+# Tailscale's C library for the phone link's away-from-home route
+# (scripts/build-libtailscale.sh; a no-op once built at the pinned commit).
+libtailscale:
+	@scripts/build-libtailscale.sh
+
+# ffmpeg, ffprobe and uv for Contents/Helpers/bin (scripts/build-helpers.sh;
+# a no-op once built at the pinned versions).
+helpers:
+	@scripts/build-helpers.sh
+
+build: lint libtailscale
 	swift build --manifest-cache none -c $(CONFIG)
 
 # Timed: every step prints `::orc::timing <step> <s>` and lands in
 # .build/build-timings.log (scripts/step-time.sh). Under `install` the steps
 # count toward that run (STEP_TIME_NESTED).
-app: lint
+app: lint libtailscale helpers
 	@[ -n "$$STEP_TIME_NESTED" ] || scripts/step-time.sh start app
 	swift build --manifest-cache none -c $(CONFIG) $(SWIFT_BUILD_FLAGS)
 	@scripts/step-time.sh swift-build
@@ -104,6 +117,12 @@ app: lint
 	@# (Bundle.coreResources / .docsResources read these).
 	cp -R $(BUILD_DIR)/$(CONFIG)/Orchestrator_OrchestratorCore.bundle $(APP_BUNDLE)/Contents/Resources/Orchestrator_OrchestratorCore.bundle
 	cp -R $(BUILD_DIR)/$(CONFIG)/Orchestrator_OrchestratorProjectDocs.bundle $(APP_BUNDLE)/Contents/Resources/Orchestrator_OrchestratorProjectDocs.bundle
+	cp -R $(BUILD_DIR)/$(CONFIG)/Orchestrator_OrchestratorVideo.bundle $(APP_BUNDLE)/Contents/Resources/Orchestrator_OrchestratorVideo.bundle
+	@# Third-party licences that must travel with what we ship: the helpers' (scripts/build-helpers.sh) and the
+	@# video transitions ported from gl-transitions (scripts/build-video-kernels.sh).
+	rm -rf $(APP_BUNDLE)/Contents/Resources/Licenses && mkdir -p $(APP_BUNDLE)/Contents/Resources/Licenses
+	cp Vendor/helpers/licenses/* $(APP_BUNDLE)/Contents/Resources/Licenses/
+	cp scripts/video-transitions/LICENSE-gl-transitions $(APP_BUNDLE)/Contents/Resources/Licenses/gl-transitions-LICENSE
 	cp $(BUILD_DIR)/$(CONFIG)/$(APP_NAME) $(APP_BUNDLE)/Contents/MacOS/$(APP_NAME)
 	cp $(BUILD_DIR)/$(CONFIG)/orc $(APP_BUNDLE)/Contents/MacOS/orc
 	@# The live wallpaper: a helper app of its own inside the bundle (the
@@ -112,20 +131,23 @@ app: lint
 	mkdir -p $(WALLPAPER_HELPER)/Contents/MacOS $(WALLPAPER_HELPER)/Contents/Resources
 	cp $(BUILD_DIR)/$(CONFIG)/FlowWallpaper $(WALLPAPER_HELPER)/Contents/MacOS/FlowWallpaper
 	cp Resources/FlowWallpaper-Info.plist $(WALLPAPER_HELPER)/Contents/Info.plist
-	cp Sources/FlowWallpaper/Assets/*.jpg Sources/FlowWallpaper/Assets/*.mesh $(WALLPAPER_HELPER)/Contents/Resources/
+	cp Sources/FlowWallpaper/Assets/*.jpg Sources/FlowWallpaper/Assets/*.mesh Sources/FlowWallpaper/Assets/*.stipes $(WALLPAPER_HELPER)/Contents/Resources/
+	@# The command-line helpers, each signed before the bundle is.
+	mkdir -p $(HELPERS_BIN)
+	cp $(addprefix Vendor/helpers/bin/,$(HELPER_TOOLS)) $(HELPERS_BIN)/
 	@scripts/step-time.sh bundle
 	@echo '::orc::step name=Sign pct=80'
 	@if [ -n '$(DEV_IDENTITY_HASH)' ]; then \
 		echo "codesign: signing with stable identity '$(DEV_IDENTITY)' ($(DEV_IDENTITY_HASH))"; \
-		codesign --force --sign '$(DEV_IDENTITY_HASH)' --timestamp=none $(WALLPAPER_HELPER) && codesign --force --sign '$(DEV_IDENTITY_HASH)' --timestamp=none $(APP_BUNDLE); \
+		codesign --force --sign '$(DEV_IDENTITY_HASH)' --timestamp=none $(addprefix $(HELPERS_BIN)/,$(HELPER_TOOLS)) && codesign --force --sign '$(DEV_IDENTITY_HASH)' --timestamp=none $(WALLPAPER_HELPER) && codesign --force --sign '$(DEV_IDENTITY_HASH)' --timestamp=none $(APP_BUNDLE); \
 	elif [ -n '$(FALLBACK_IDENTITY_HASH)' ]; then \
 		echo "codesign: '$(DEV_IDENTITY)' not found — falling back to '$(FALLBACK_IDENTITY)'"; \
 		echo "          (no team ID: the login keychain will re-prompt after each rebuild)."; \
-		codesign --force --sign '$(FALLBACK_IDENTITY_HASH)' --timestamp=none $(WALLPAPER_HELPER) && codesign --force --sign '$(FALLBACK_IDENTITY_HASH)' --timestamp=none $(APP_BUNDLE); \
+		codesign --force --sign '$(FALLBACK_IDENTITY_HASH)' --timestamp=none $(addprefix $(HELPERS_BIN)/,$(HELPER_TOOLS)) && codesign --force --sign '$(FALLBACK_IDENTITY_HASH)' --timestamp=none $(WALLPAPER_HELPER) && codesign --force --sign '$(FALLBACK_IDENTITY_HASH)' --timestamp=none $(APP_BUNDLE); \
 	else \
 		echo "codesign: no stable identity found — ad-hoc signing (keychain will re-prompt on each rebuild)."; \
 		echo "          run 'make codesign-setup' once to fix this."; \
-		codesign --force --sign - --timestamp=none $(WALLPAPER_HELPER) && codesign --force --sign - --timestamp=none $(APP_BUNDLE); \
+		codesign --force --sign - --timestamp=none $(addprefix $(HELPERS_BIN)/,$(HELPER_TOOLS)) && codesign --force --sign - --timestamp=none $(WALLPAPER_HELPER) && codesign --force --sign - --timestamp=none $(APP_BUNDLE); \
 	fi
 	@scripts/step-time.sh sign
 	@[ -n "$$STEP_TIME_NESTED" ] || scripts/step-time.sh end
@@ -324,6 +346,12 @@ tcc-reset:
 # notarized when the notary profile exists (scripts/dist.sh).
 dist:
 	@scripts/dist.sh
+
+# Publishes this commit: its source to the public repository and the
+# notarized app as a GitHub release there (scripts/release.sh).
+# make release NOTES=notes.md   |   make release DRY_RUN=1
+release:
+	@DRY_RUN="$(DRY_RUN)" NOTES="$(NOTES)" scripts/release.sh
 
 clean:
 	rm -rf $(BUILD_DIR)

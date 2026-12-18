@@ -178,25 +178,26 @@ struct WorktreeCleanupSheet: View {
             deleteAfter: deleteBranchAfter,
             deleteRemote: remoteDelete
         )
+        let (target, store, state) = (target, store, state)
         Task.detached {
             do {
-                try Worktrees.mergeAndCleanup(
+                try await Worktrees.mergeAndCleanup(
                     repoPath: snapshot.repo,
                     worktreePath: snapshot.wt,
                     branch: snapshot.branch,
                     defaultBranch: snapshot.target,
                     deleteBranchAfter: snapshot.deleteAfter,
-                    deleteRemoteBranchAfter: snapshot.deleteRemote
+                    deleteRemoteBranchAfter: snapshot.deleteRemote,
+                    beforeRemoval: {
+                        await WorktreeActions.stopWork(in: target, store: store, state: state)
+                    }
                 )
                 await MainActor.run {
                     finish()
                 }
             } catch {
-                let msg = (error as? LocalizedError)?.errorDescription
-                    ?? error.localizedDescription
                 await MainActor.run {
-                    isWorking = false
-                    errorMessage = msg
+                    show(WorktreeActions.failed(error, target: target, store: store, state: state))
                 }
             }
         }
@@ -206,13 +207,22 @@ struct WorktreeCleanupSheet: View {
         guard WorktreeActions.confirmDeleteWithoutMerging(target, sessions: sessions.count) else { return }
         isWorking = true
         errorMessage = nil
-        WorktreeActions.deleteWithoutMerging(target, store: store, state: state) { error in
-            if let error {
-                isWorking = false
-                errorMessage = error
-            } else {
-                onDismiss()
-            }
+        WorktreeActions.deleteWithoutMerging(target, store: store, state: state) { failure in
+            if let failure { show(failure) } else { onDismiss() }
+        }
+    }
+
+    /// In the sheet while the worktree is still there to act on; as an
+    /// alert once it's gone and the sheet has nothing left to offer.
+    private func show(_ failure: WorktreeActions.Failure) {
+        isWorking = false
+        guard failure.worktreeGone else {
+            errorMessage = failure.message
+            return
+        }
+        onDismiss()
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated { WorktreeActions.reportFailure(failure.message) }
         }
     }
 

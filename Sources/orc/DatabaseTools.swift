@@ -2,7 +2,7 @@ import Foundation
 import MCP
 import OrchestratorShared
 
-/// `db_*` — Library ▸ Databases as every Orchestrator agent sees it. The
+/// `db_*` — the Databases tool window as every Orchestrator agent sees it. The
 /// app answers over the control socket (`DatabaseControlHandlers` in
 /// `OrchestratorDatabases`); this file is the MCP surface: the tool
 /// descriptions, and a relay that forwards the arguments as they are plus
@@ -29,10 +29,10 @@ enum DatabaseTools {
 
     static let catalog: [Tool] = [
         Tool(name: "db_connections",
-             description: "The Postgres connections of the project you run in (Library ▸ Databases): name, environment (local | staging | prod), host / port / database / user (never a password), write_policy (read_only | ask_each_time), agent_access (off | read | read_write), `you_may` (what YOU may do there, in words), status. Call it first. Rules: prod → you only read, deliver changes with db_inbox_add; agent_access off → every db_* call on it is refused; db_execute only where you_may allows writes, and each write waits for the operator's approval.",
+             description: "The Postgres connections of the project you run in (the Databases tool window): name, environment (local | staging | prod), host / port / database / user (never a password), write_policy (read_only | ask_each_time), agent_access (off | read | read_write), `you_may` (what YOU may do there, in words), status. Call it first. Rules: prod → you only read, deliver changes with db_inbox_add; agent_access off → every db_* call on it is refused; db_execute only where you_may allows writes, and each write waits for the operator's approval.",
              inputSchema: schema([:])),
         Tool(name: "db_connection_add",
-             description: "Add a Postgres connection to a project's Library ▸ Databases: where the server is (host / port / database / user, as the server or the SSH bastion sees it), its environment, SSL, an optional SSH tunnel (the bastion, and the path of its private key on this Mac). NEVER authentication: no password, no URL with one — those arguments are refused. The connection is stored awaiting authentication: the operator chooses where its password comes from (Keychain, an env set variable, ~/.pgpass), and every db_* call on it is refused until then. Write policy and agent access take the environment's defaults (prod: read-only, agents read); only the operator changes them. Read the project's scripts / README / .env.example / infra for the values; tell the operator when it's added.",
+             description: "Add a Postgres connection to a project's Databases tool window: where the server is (host / port / database / user, as the server or the SSH bastion sees it), its environment, SSL, an optional SSH tunnel (the bastion, and the path of its private key on this Mac). NEVER authentication: no password, no URL with one — those arguments are refused. The connection is stored awaiting authentication: the operator chooses where its password comes from (Keychain, an env set variable, ~/.pgpass), and every db_* call on it is refused until then. Write policy and agent access take the environment's defaults (prod: read-only, agents read); only the operator changes them. Read the project's scripts / README / .env.example / infra for the values; tell the operator when it's added.",
              inputSchema: schema([
                 "project": project,
                 "name": prop("string", "A short name, unique in the project (`staging`, `prod-replica`)."),
@@ -86,14 +86,14 @@ enum DatabaseTools {
                 "reason": prop("string", "Why, in one or two sentences the operator can judge at a glance."),
              ], required: ["sql", "reason"])),
         Tool(name: "db_console_insert",
-             description: "Open SQL in a new console tab of the project's Library ▸ Databases, without running it, for the operator to run or edit. Returns {console_id}.",
+             description: "Open SQL in a new console tab of the project's Databases tool window, without running it, for the operator to run or edit. Returns {console_id}.",
              inputSchema: schema([
                 "connection": prop("string", "The connection the tab runs on (name or id). Default: the only one, or the one the operator has picked."),
                 "sql": prop("string", "The SQL to put in the tab."),
                 "title": prop("string", "The tab's title (default: From <your terminal>)."),
              ], required: ["sql"])),
         Tool(name: "db_inbox_add",
-             description: "File SQL in a project's Inbox (Library ▸ Databases) for the operator to run by hand: the ONLY way a change reaches a prod database, and how any chat (in any project, via `project`) proposes SQL. Nothing runs. Give a clear `title`, the `connection` it is meant for, and a `note`: what it does, how many rows it should touch, what to check first (a preview SELECT, locks, a maintenance window). Returns {id, is_write}.",
+             description: "File SQL in a project's Inbox (the Databases tool window) for the operator to run by hand: the ONLY way a change reaches a prod database, and how any chat (in any project, via `project`) proposes SQL. Nothing runs. Give a clear `title`, the `connection` it is meant for, and a `note`: what it does, how many rows it should touch, what to check first (a preview SELECT, locks, a maintenance window). Returns {id, is_write}.",
              inputSchema: schema([
                 "project": project,
                 "connection": prop("string", "The connection it is meant for (name or id) in the target project. Optional."),

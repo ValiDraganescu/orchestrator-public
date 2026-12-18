@@ -18,6 +18,15 @@ struct UnlockView: View {
                     }
                 }
 
+                // Why the vault locked itself, or why its key couldn't
+                // switch (`PasswordManagerViewModel+VaultKey`).
+                if let notice = vm.vaultKeyNotice {
+                    Section {
+                        Label(notice, systemImage: "lock.shield")
+                            .foregroundStyle(.orange)
+                    }
+                }
+
                 if let error {
                     Section {
                         Text(error).foregroundStyle(.red)

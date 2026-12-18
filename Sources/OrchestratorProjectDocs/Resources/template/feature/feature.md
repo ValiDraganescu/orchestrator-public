@@ -5,7 +5,7 @@ __SUMMARY__
 - **Branch**: `feat/__SLUG__`
 - **Started**: __DATE__
 - **Status**: Discovery
-<!-- Status: Discovery → Design → Approval → Building → Review → Done. Approval: the plan and the design wait for the user; the build starts only once they approve. Set Done once the feature is merged and released and its last check passed; Library ▸ Features lists it as done. -->
+<!-- Status: Discovery → Design → Approval → Building → Review → Done. Approval: the plan and the design wait for the user; the build starts only once they approve. Set Done once the feature is merged and released and its last check passed; the Features tool window lists it as done. -->
 
 ## What it adds
 

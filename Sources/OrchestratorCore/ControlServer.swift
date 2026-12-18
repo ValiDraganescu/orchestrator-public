@@ -100,7 +100,7 @@ public struct SecurityCommandHandlers {
     }
 }
 
-/// Library ▸ Databases commands (`db_*`), implemented in
+/// The Databases tool window commands (`db_*`), implemented in
 /// `OrchestratorDatabases` and installed by the app. One closure for every
 /// command of `commands`: Core only forwards the request and the caller
 /// context, so new `db_*` commands never touch Core.
@@ -165,6 +165,14 @@ public final class ControlServer {
     /// extension's YouTube buttons start a download in the Audio tab and
     /// follow it. Installed by `OrchestratorApp` (`YouTubeDownloadCommands`).
     public var youTubeDownloadHandler: ((Request) async throws -> AnyCodable?)?
+    /// Installed by `OrchestratorApp` (`WorktreeControlWiring`): `remove_worktree`
+    /// closes the worktree's terminals, runs and language servers and waits for
+    /// their processes (`WorktreeActions.stopWork`) before it deletes the folder.
+    public var stopWorktreeWork: (@MainActor (WorktreeCleanupTarget) async -> Void)?
+    /// Installed with `stopWorktreeWork`: after `remove_worktree` took the
+    /// worktree away, the project's lists and the picker's scope catch up
+    /// (`WorktreeActions.finish`).
+    public var worktreeRemoved: (@MainActor (WorktreeCleanupTarget) -> Void)?
     /// X drafts (`XDrafts/`). Opened lazily at the default App Support
     /// path; tests install a throwaway store.
     public lazy var xDraftStore: XDraftStore? = try? XDraftStore.openDefault()
@@ -717,6 +725,15 @@ public final class ControlServer {
         case "queue_prompt":
             return try queuePrompt(req: req, projectID: projectID)
 
+        case "tracked_issues":
+            return try trackedIssues(req: req, projectID: projectID)
+        case "tracked_issue_add":
+            return try trackedIssueAdd(req: req, projectID: projectID)
+        case "tracked_issue_update":
+            return try trackedIssueUpdate(req: req, projectID: projectID)
+        case "tracked_issue_remove":
+            return try trackedIssueRemove(req: req, projectID: projectID)
+
         case "set_homework_check":
             return try setHomeworkCheck(req: req, projectID: projectID)
 
@@ -755,6 +772,12 @@ public final class ControlServer {
 
         case "create_worktree":
             return try await createWorktree(req: req, connection: connection)
+
+        case "remove_worktree":
+            return try await removeWorktree(req: req, connection: connection)
+
+        case "project_settings":
+            return try projectSettings(req: req, connection: connection)
 
         case "subscribe":
             guard let id = argUUID(req, "session_id") else {
@@ -1104,7 +1127,7 @@ public final class ControlServer {
             }
             let ctx = CommandContext(projectID: connection.projectID, sessionID: argUUID(req, "session_id"))
             return try await handlers.handle(req, ctx)
-        case _ where req.cmd.hasPrefix("docs_"):
+        case _ where req.cmd.hasPrefix("docs_") || req.cmd.hasPrefix("artifact_"):
             guard let handlers = projectDocsHandlers, handlers.commands.contains(req.cmd) else {
                 throw CommandError("\(req.cmd) not available — projectDocsHandlers not installed on ControlServer")
             }
@@ -1115,6 +1138,19 @@ public final class ControlServer {
                 throw CommandError("\(req.cmd) not available — youTubeDownloadHandler not installed on ControlServer")
             }
             return try await handler(req)
+        case "video_stock_keys":
+            // The stock media keys, for `tools/stock`: only the Video tab's
+            // agents read them. On the video workspace's own socket, or a
+            // video's agent among its project's terminals, named by the
+            // session id `lib.app` sends.
+            let onVideoSocket = store.videoRoot.map { connection.projectID == $0.id } ?? false
+            let caller = req.args?["session_id"]?.string.flatMap(UUID.init(uuidString:)).flatMap { store.findSession($0) }
+            let isVideoAgent = caller.map { $0.projectID == connection.projectID && store.video(ofAgent: $0) != nil } ?? false
+            guard onVideoSocket || isVideoAgent else {
+                throw CommandError("video_stock_keys answers only the Video tab's agents")
+            }
+            let values = await Task.detached { StockMediaKeys.values() }.value
+            return AnyCodable(values)
         case "doctor":
             guard let handler = doctorHandler else {
                 throw CommandError("doctor not available — doctorHandler not installed on ControlServer")
@@ -1155,8 +1191,10 @@ public final class ControlServer {
     /// Foreman to spawn each PM into an isolated worktree (PRD_25).
     ///
     /// The base is first brought up to date with its remote
-    /// (`Worktrees.syncBranchFromRemote`, off main); `base_sync` /
-    /// `base_up_to_date` report how that went.
+    /// (`Worktrees.syncBranchFromRemote`, off main); `base_sync` (a code,
+    /// `BranchSync.code`), `base_sync_message` and `base_up_to_date`
+    /// report how that went. A local branch with no upstream (a manager's
+    /// own branch) is `no_upstream` and up to date.
     ///
     /// Returns `ok: true` always. The `result` dict is either the
     /// success shape (`worktree_path`, `branch`, `base`, `base_sync`,
@@ -1247,7 +1285,8 @@ public final class ControlServer {
             "worktree_path": created.path,
             "branch": created.branch,
             "base": created.base,
-            "base_sync": sync.message(branch: created.base),
+            "base_sync": sync.code,
+            "base_sync_message": sync.message(branch: created.base),
             "base_up_to_date": sync.isCurrent,
         ]
         // Emit the key explicitly as NSNull when there's no node PM so the
@@ -1256,8 +1295,9 @@ public final class ControlServer {
         return AnyCodable(result)
     }
 
-    /// Build the discriminated-failure `result` payload for `create_worktree`.
-    private static func worktreeError(_ code: String, _ message: String) -> AnyCodable {
+    /// Build the discriminated-failure `result` payload for `create_worktree`
+    /// and `remove_worktree`.
+    static func worktreeError(_ code: String, _ message: String) -> AnyCodable {
         AnyCodable(["error": code, "message": message])
     }
 
@@ -1925,7 +1965,8 @@ public final class ControlServer {
         }
         let run: RunSession
         do {
-            run = try store.startRun(projectRoot: path, config: cfg, checkout: runCheckout(req, projectRoot: path))
+            run = try store.startRun(projectRoot: path, config: cfg, checkout: runCheckout(req, projectRoot: path),
+                                     remember: false)
         } catch let e as RunConfigError {
             throw CommandError(e.errorDescription ?? "\(e)")
         }

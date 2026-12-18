@@ -116,6 +116,12 @@ public struct PersistedSessionV5: Codable {
     public var promptQueue: [QueuedPrompt]?
     /// The queue is paused. Additive optional: nil = not paused.
     public var promptQueuePaused: Bool?
+    /// The agent's tracked issues (`TrackedIssues/`). Additive optional:
+    /// nil = none.
+    public var trackedIssues: [TrackedIssue]?
+    /// The highest tracked issue number ever given in this terminal.
+    /// Additive optional: nil = the highest number in `trackedIssues`.
+    public var trackedIssueHighWater: Int?
     /// A Claude agent's launch options (`ClaudeLaunchOptions`: Code Mode,
     /// channels, permission mode, Chrome). Additive optional: nil = the
     /// standard ones, which every agent had before.
@@ -179,6 +185,9 @@ public struct PersistedRootV5: Codable {
     /// The env set new terminals of this project start with. Additive
     /// optional; nil = none.
     public var activeEnvSetID: UUID?
+    /// `WorkerIntegration.persisted`: what a manager agent does with an
+    /// accepted worker branch. Additive optional; nil = handoff.
+    public var workerIntegration: String?
 
     public init(
         id: UUID,
@@ -197,9 +206,11 @@ public struct PersistedRootV5: Codable {
         activeEnvSetID: UUID? = nil,
         sessionTabOrder: [String]? = nil,
         worktreeOwners: [String: String]? = nil,
-        favoriteTabs: [String]? = nil
+        favoriteTabs: [String]? = nil,
+        workerIntegration: String? = nil
     ) {
         self.id = id
+        self.workerIntegration = workerIntegration
         self.worktreeOwners = worktreeOwners
         self.favoriteTabs = favoriteTabs
         self.sessionTabOrder = sessionTabOrder
@@ -236,7 +247,8 @@ public struct PersistedStateV5: Codable {
         projectManualOrder: [UUID]? = nil,
         assistantRoot: PersistedRootV5? = nil,
         selectedProjectID: UUID? = nil,
-        starredProjects: [UUID]? = nil
+        starredProjects: [UUID]? = nil,
+        videoRoot: PersistedRootV5? = nil
     ) {
         self.schemaVersion = schemaVersion
         self.selectedID = selectedID
@@ -250,6 +262,7 @@ public struct PersistedStateV5: Codable {
         self.assistantRoot = assistantRoot
         self.selectedProjectID = selectedProjectID
         self.starredProjects = starredProjects
+        self.videoRoot = videoRoot
     }
 
     public var schemaVersion: Int?
@@ -339,6 +352,9 @@ public struct PersistedStateV5: Codable {
     /// Starred projects, shown as one-click chips in the window toolbar,
     /// in strip order. Additive optional — older files decode `nil`.
     public var starredProjects: [UUID]?
+    /// The Video tab's agents (cwd = `VideoHome.path`), kept out of `roots`
+    /// like `assistantRoot`. Additive optional: older files decode `nil`.
+    public var videoRoot: PersistedRootV5?
 }
 
 /// Counters owned by `TerminalStore` and persisted alongside the rest of

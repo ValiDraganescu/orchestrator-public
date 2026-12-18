@@ -55,6 +55,8 @@ targets:
         type: file
       - path: ../Sources/OrchestratorCore/PhoneLink/LinkPeer.swift
         type: file
+      - path: ../Sources/OrchestratorCore/PhoneLink/LinkKeyExchange.swift
+        type: file
       - path: ../Sources/OrchestratorCore/PhoneLink/LinkPendingRequests.swift
         type: file
       - path: ../Sources/OrchestratorCore/PhoneLink/LinkBackoff.swift
@@ -65,6 +67,14 @@ targets:
         type: file
       - path: ../Sources/OrchestratorCore/PhoneLink/AlarmModels.swift
         type: file
+      # Away from home: the embedded Tailscale node and the loopback pipes,
+      # shared with the Mac's OrchestratorTailnet target (its Mac-only
+      # PhoneLinkRemote stays out). They import CTailscale, the xcframework
+      # scripts/build-libtailscale.sh builds (git-ignored: run it first).
+      - path: ../Sources/OrchestratorTailnet/TailnetNode.swift
+        type: file
+      - path: ../Sources/OrchestratorTailnet/TailnetPipe.swift
+        type: file
       # Shared PasswordManager sources. PullMerge is the rev-gated pull.
       - path: ../Sources/OrchestratorPasswordManager/PasswordManagerViewModel.swift
         type: file
@@ -73,6 +83,8 @@ targets:
       - path: ../Sources/OrchestratorPasswordManager/PasswordManagerViewModel+Secrets.swift
         type: file
       - path: ../Sources/OrchestratorPasswordManager/PasswordManagerViewModel+Age.swift
+        type: file
+      - path: ../Sources/OrchestratorPasswordManager/PasswordManagerViewModel+VaultKey.swift
         type: file
       - path: ../Sources/OrchestratorPasswordManager/Age
         type: group
@@ -119,6 +131,9 @@ targets:
       - sdk: AVFoundation.framework
       - sdk: LocalAuthentication.framework
       - sdk: AlarmKit.framework
+      - sdk: libresolv.tbd
+      - framework: ../Vendor/libtailscale/CTailscale.xcframework
+        embed: false
       - target: CArgon2
       - target: OrchestratorWeatherWidget
 
@@ -132,6 +147,8 @@ targets:
         TARGETED_DEVICE_FAMILY: "1,2"
         SWIFT_OBJC_BRIDGING_HEADER: ""
         ENABLE_BITCODE: NO
+        # CTailscale has an arm64 Simulator slice only (Apple Silicon).
+        "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64
 
   # Home and Lock Screen weather widgets. Shares the Weather tab's model
   # files and reads the app's forecasts from the App Group.

@@ -5,8 +5,9 @@ import OrchestratorPasswordManager
 
 /// Passwords ▸ Age ▸ Your keys: named age key pairs. The public key shows
 /// and copies freely; the secret key stays sealed and is decrypted only
-/// for the eye, a copy or an export. Generate makes a new pair, Import
-/// reads an `age-keygen` key file.
+/// for the eye, a copy or an export. Generate makes a new pair
+/// (post-quantum by default; its menu offers a classic X25519 one), Import
+/// reads an `age-keygen` key file (either kind).
 struct AgeKeysCard: View {
     @EnvironmentObject private var passwordVM: PasswordManagerViewModel
     let toast: (String) -> Void
@@ -60,12 +61,21 @@ struct AgeKeysCard: View {
                 Label("Import\u{2026}", systemImage: "square.and.arrow.down").scaledFont(.caption)
             }
             .buttonStyle(.borderless)
-            Button {
-                naming = AgeNamePrompt(kind: .generate, text: "")
+            Menu {
+                Button("Post-Quantum Key\u{2026} (Recommended)") {
+                    naming = AgeNamePrompt(kind: .generate(postQuantum: true), text: "")
+                }
+                Button("Classic X25519 Key\u{2026}") {
+                    naming = AgeNamePrompt(kind: .generate(postQuantum: false), text: "")
+                }
             } label: {
                 Label("Generate\u{2026}", systemImage: "plus").scaledFont(.caption)
+            } primaryAction: {
+                naming = AgeNamePrompt(kind: .generate(postQuantum: true), text: "")
             }
-            .buttonStyle(.borderless)
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .help("Generate a post-quantum key pair (the arrow offers a classic X25519 one)")
         }
     }
 
@@ -79,7 +89,10 @@ struct AgeKeysCard: View {
                 .frame(width: 18)
                 .padding(.top, 2)
             VStack(alignment: .leading, spacing: 3) {
-                Text(key.title).scaledFont(.system(size: 13, weight: .medium))
+                HStack(spacing: AppShellTokens.paddingS) {
+                    Text(key.title).scaledFont(.system(size: 13, weight: .medium))
+                    AgeKeyTypeChip(publicKey: key.username)
+                }
                 Text(key.username)
                     .scaledFont(.system(size: 11).monospaced())
                     .foregroundStyle(AppShellTokens.secondaryInk)
@@ -131,8 +144,8 @@ struct AgeKeysCard: View {
         guard let prompt = naming else { return }
         naming = nil
         switch prompt.kind {
-        case .generate:
-            if let key = passwordVM.createAgeKey(name: prompt.text) {
+        case .generate(let postQuantum):
+            if let key = passwordVM.createAgeKey(name: prompt.text, postQuantum: postQuantum) {
                 toast("Generated \u{201C}\(key.title)\u{201D}")
             }
         case .rename(let entry):
@@ -145,7 +158,7 @@ struct AgeKeysCard: View {
         panel.canChooseFiles = true
         panel.allowsMultipleSelection = false
         panel.prompt = "Import"
-        panel.message = "Pick an age-keygen key file (AGE-SECRET-KEY-1\u{2026})."
+        panel.message = "Pick an age-keygen key file (AGE-SECRET-KEY-1\u{2026} or AGE-SECRET-KEY-PQ-1\u{2026})."
         panel.begin { response in
             guard response == .OK, let url = panel.url else { return }
             guard let text = try? String(contentsOf: url, encoding: .utf8) else {
@@ -185,7 +198,7 @@ struct AgeKeysCard: View {
 /// The name alert for Generate / Rename (keys and recipients).
 struct AgeNamePrompt {
     enum Kind {
-        case generate
+        case generate(postQuantum: Bool)
         case rename(PasswordEntry)
     }
 
@@ -193,7 +206,9 @@ struct AgeNamePrompt {
     var text: String
 
     var title: String {
-        if case .generate = kind { return "New Key Pair" }
+        if case .generate(let postQuantum) = kind {
+            return postQuantum ? "New Post-Quantum Key Pair" : "New Classic Key Pair"
+        }
         return "Rename"
     }
 
@@ -203,7 +218,12 @@ struct AgeNamePrompt {
     }
 
     var message: String {
-        if case .generate = kind { return "Name the key, e.g. \u{201C}Personal\u{201D} or \u{201C}Backups\u{201D}." }
+        if case .generate(let postQuantum) = kind {
+            let what = postQuantum
+                ? "ML-KEM-768 + X25519 (age1pq1\u{2026}), safe against future quantum computers; needs age 1.3 or later to open."
+                : "X25519 (age1\u{2026}), for tools older than age 1.3."
+            return "\(what) Name the key, e.g. \u{201C}Personal\u{201D} or \u{201C}Backups\u{201D}."
+        }
         return ""
     }
 }
